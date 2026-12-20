@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,11 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.MelModelMode
+import com.example.data.daysInMonth
+import com.example.data.formatBirthDate
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -82,6 +81,9 @@ fun ProfileSheet(
     displayName: String,
     username: String,
     bio: String,
+    birthDay: Int,
+    birthMonth: Int,
+    birthYear: Int,
     email: String,
     credits: Long,
     currentModel: MelModelMode,
@@ -90,7 +92,7 @@ fun ProfileSheet(
     onPickAvatar: () -> Unit,
     onPickBanner: () -> Unit,
     onRemoveBanner: () -> Unit,
-    onSaveProfile: (displayName: String, username: String, bio: String) -> Unit,
+    onSaveProfile: (displayName: String, username: String, bio: String, birthDay: Int, birthMonth: Int, birthYear: Int) -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -105,11 +107,17 @@ fun ProfileSheet(
     var nameDraft by remember(displayName, isEditing) { mutableStateOf(displayName) }
     var usernameDraft by remember(username, isEditing) { mutableStateOf(username) }
     var bioDraft by remember(bio, isEditing) { mutableStateOf(bio) }
+    var birthDayDraft by remember(birthDay, isEditing) { mutableIntStateOf(if (birthDay in 1..31) birthDay else 15) }
+    var birthMonthDraft by remember(birthMonth, isEditing) { mutableIntStateOf(if (birthMonth in 1..12) birthMonth else 6) }
+    var birthYearDraft by remember(birthYear, isEditing) { mutableIntStateOf(if (birthYear in 1900..2026) birthYear else 2002) }
 
     val sheetBg = colors.glassMenu
     val shownName = displayName.ifBlank { "Pengguna Mel" }
     val shownHandle = username.trim().removePrefix("@").ifBlank { "meluser" }
     val shownBio = bio.trim()
+    val shownBirthDate = remember(birthDay, birthMonth, birthYear) {
+        formatBirthDate(birthDay, birthMonth, birthYear)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -196,10 +204,10 @@ fun ProfileSheet(
                             .testTag("profile_close_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = MelIcons.Close,
                             contentDescription = "Tutup profil",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -213,10 +221,10 @@ fun ProfileSheet(
                                     .testTag("profile_remove_banner_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    imageVector = MelIcons.Trash,
                                     contentDescription = "Hapus banner",
                                     tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -232,7 +240,7 @@ fun ProfileSheet(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    imageVector = MelIcons.Gallery,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
@@ -307,6 +315,36 @@ fun ProfileSheet(
                                 color = colors.textMuted
                             )
                         }
+                        if (shownBirthDate.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = colors.bgHover,
+                                border = BorderStroke(1.dp, colors.borderSubtle),
+                                modifier = Modifier.testTag("profile_birthdate_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = MelIcons.Calendar,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = shownBirthDate,
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontSize = 11.5.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Avatar on the RIGHT
@@ -363,7 +401,7 @@ fun ProfileSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
+                                imageVector = MelIcons.Camera,
                                 contentDescription = "Ganti foto profil",
                                 tint = colors.textInverse,
                                 modifier = Modifier.size(13.dp)
@@ -380,13 +418,13 @@ fun ProfileSheet(
                 ) {
                     OutlinedButton(
                         onClick = { isEditing = !isEditing },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("profile_edit_toggle_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Edit,
+                            imageVector = MelIcons.Edit,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -400,11 +438,11 @@ fun ProfileSheet(
                     }
                     OutlinedButton(
                         onClick = onPickAvatar,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("profile_photo_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CameraAlt,
+                            imageVector = MelIcons.Camera,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -440,6 +478,7 @@ fun ProfileSheet(
                                 onValueChange = { nameDraft = it.take(120) },
                                 label = { Text("Nama tampilan") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("profile_name_input")
@@ -455,6 +494,7 @@ fun ProfileSheet(
                                 label = { Text("Username") },
                                 prefix = { Text("@") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("profile_username_input")
@@ -465,11 +505,31 @@ fun ProfileSheet(
                                 label = { Text("Bio singkat") },
                                 minLines = 2,
                                 maxLines = 4,
+                                shape = RoundedCornerShape(14.dp),
                                 supportingText = { Text("${bioDraft.length}/200") },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("profile_bio_input")
                             )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Tanggal lahir",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textSecondary
+                                )
+                                BirthDatePickerRow(
+                                    day = birthDayDraft,
+                                    month = birthMonthDraft,
+                                    year = birthYearDraft,
+                                    onDateChange = { d, m, y ->
+                                        birthDayDraft = d
+                                        birthMonthDraft = m
+                                        birthYearDraft = y
+                                    }
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
@@ -480,14 +540,22 @@ fun ProfileSheet(
                                 Spacer(Modifier.width(6.dp))
                                 Button(
                                     onClick = {
-                                        onSaveProfile(nameDraft, usernameDraft, bioDraft)
+                                        val maxD = daysInMonth(birthMonthDraft, birthYearDraft)
+                                        onSaveProfile(
+                                            nameDraft,
+                                            usernameDraft,
+                                            bioDraft,
+                                            birthDayDraft.coerceIn(1, maxD),
+                                            birthMonthDraft.coerceIn(1, 12),
+                                            birthYearDraft.coerceIn(1900, 2026)
+                                        )
                                         isEditing = false
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentSolid,
                                         contentColor = colors.textInverse
                                     ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.testTag("profile_save_button")
                                 ) {
                                     Text(

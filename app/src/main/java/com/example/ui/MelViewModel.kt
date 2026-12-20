@@ -289,7 +289,38 @@ class MelViewModel(
         }
     }
 
-    fun updateProfileDetails(displayName: String, username: String, bio: String) {
+    fun completeOnboarding(
+        displayName: String,
+        birthDay: Int,
+        birthMonth: Int,
+        birthYear: Int,
+        updatesOptIn: Boolean
+    ) {
+        val cleanName = displayName.trim().ifBlank { userDisplayName }
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            repository.completeOnboarding(
+                userId = currentUserId,
+                displayName = cleanName,
+                birthDay = birthDay,
+                birthMonth = birthMonth,
+                birthYear = birthYear,
+                updatesOptIn = updatesOptIn,
+                termsAcceptedAt = now
+            )
+                .onSuccess { showToast("Selamat datang, $cleanName!") }
+                .onFailure { showToast("Gagal menyimpan pengaturan profil") }
+        }
+    }
+
+    fun updateProfileDetails(
+        displayName: String,
+        username: String,
+        bio: String,
+        birthDay: Int,
+        birthMonth: Int,
+        birthYear: Int
+    ) {
         val cleanName = displayName.trim().ifBlank { userDisplayName }
         val cleanUsername = username.trim().lowercase()
             .removePrefix("@")
@@ -297,7 +328,15 @@ class MelViewModel(
             .ifBlank { defaultUsernameFrom(cleanName, userEmail) }
         val cleanBio = bio.trim().take(200)
         viewModelScope.launch {
-            repository.updateProfileDetails(currentUserId, cleanName, cleanUsername, cleanBio)
+            repository.updateProfileDetails(
+                userId = currentUserId,
+                displayName = cleanName,
+                username = cleanUsername,
+                bio = cleanBio,
+                birthDay = birthDay,
+                birthMonth = birthMonth,
+                birthYear = birthYear
+            )
                 .onSuccess { showToast("Profil berhasil disimpan") }
                 .onFailure { showToast("Gagal menyimpan perubahan profil") }
         }

@@ -50,6 +50,12 @@ service cloud.firestore {
              data.credits >= 0 &&
              data.credits <= 100000 &&
              (!('lastCreditResetAt' in data) || (data.lastCreditResetAt is int && data.lastCreditResetAt >= 0)) &&
+             (!('birthDay' in data) || (data.birthDay is int && data.birthDay >= 0 && data.birthDay <= 31)) &&
+             (!('birthMonth' in data) || (data.birthMonth is int && data.birthMonth >= 0 && data.birthMonth <= 12)) &&
+             (!('birthYear' in data) || (data.birthYear is int && (data.birthYear == 0 || (data.birthYear >= 1900 && data.birthYear <= 2026)))) &&
+             (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+             (!('termsAcceptedAt' in data) || (data.termsAcceptedAt is int && data.termsAcceptedAt >= 0)) &&
+             (!('updatesOptIn' in data) || data.updatesOptIn is bool) &&
              data.preferredModel is string &&
              isValidModelMode(data.preferredModel) &&
              data.darkMode is bool &&
@@ -108,7 +114,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'credits', 'preferredModel', 'darkMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'email', 'credits', 'lastCreditResetAt', 'preferredModel', 'darkMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'email', 'credits', 'lastCreditResetAt', 'birthDay', 'birthMonth', 'birthYear', 'onboardingCompleted', 'termsAcceptedAt', 'updatesOptIn', 'preferredModel', 'darkMode', 'createdAt', 'updatedAt']) &&
                        incoming().createdAt <= request.time &&
                        incoming().updatedAt <= request.time &&
                        isValidUserProfile(incoming());
@@ -125,6 +131,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['preferredModel', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['darkMode', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'birthDay', 'birthMonth', 'birthYear', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'birthDay', 'birthMonth', 'birthYear', 'onboardingCompleted', 'termsAcceptedAt', 'updatesOptIn', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'credits', 'preferredModel', 'darkMode', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
                        );

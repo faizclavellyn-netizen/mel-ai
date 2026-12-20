@@ -30,11 +30,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -115,7 +113,7 @@ fun SandboxBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Terminal,
+                        imageVector = MelIcons.Terminal,
                         contentDescription = null,
                         tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp)
@@ -158,9 +156,10 @@ fun SandboxBottomSheet(
                     modifier = Modifier.testTag("sandbox_close_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = MelIcons.Close,
                         contentDescription = "Tutup Terminal",
-                        tint = colors.textSecondary
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -188,7 +187,7 @@ fun SandboxBottomSheet(
                 )
                 SandboxTabChip(
                     label = "Terminal",
-                    icon = Icons.Rounded.Terminal,
+                    icon = MelIcons.Terminal,
                     selected = state.activeTab == SandboxTab.TERMINAL,
                     onClick = { onSelectTab(SandboxTab.TERMINAL) },
                     modifier = Modifier.testTag("sandbox_tab_terminal")

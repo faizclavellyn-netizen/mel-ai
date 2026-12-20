@@ -81,11 +81,33 @@ data class UserProfile(
     val email: String = "",
     val credits: Long = MAX_MEL_CREDITS,
     val lastCreditResetAt: Long = 0L,
+    val birthDay: Int = 0,
+    val birthMonth: Int = 0,
+    val birthYear: Int = 0,
+    val onboardingCompleted: Boolean = false,
+    val termsAcceptedAt: Long = 0L,
+    val updatesOptIn: Boolean = false,
     val preferredModel: String = MelModelMode.MEL_4_QUANTUM.wireValue,
     val darkMode: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+val INDONESIAN_MONTHS = listOf(
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+)
+
+fun daysInMonth(month: Int, year: Int): Int = when (month) {
+    2 -> if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) 29 else 28
+    4, 6, 9, 11 -> 30
+    else -> 31
+}
+
+fun formatBirthDate(day: Int, month: Int, year: Int): String {
+    if (day !in 1..31 || month !in 1..12 || year !in 1900..2026) return ""
+    return "$day ${INDONESIAN_MONTHS[month - 1]} $year"
+}
 
 fun defaultUsernameFrom(displayName: String, email: String): String {
     val seed = email.substringBefore('@').ifBlank { displayName }

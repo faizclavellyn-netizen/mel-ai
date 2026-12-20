@@ -23,21 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MenuOpen
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -131,12 +120,14 @@ fun SidebarDrawerContent(
         filtered.filter { !it.pinned && ((it.updatedAt?.toDate()?.time ?: System.currentTimeMillis()) < todayStartMs) }
     }
 
+    val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     Column(
         modifier = modifier
             .fillMaxHeight()
             .width(292.dp)
+            .clip(drawerShape)
             .background(colors.glassSidebar)
-            .border(1.dp, colors.borderHairline, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+            .border(1.dp, colors.borderHairline, drawerShape)
             .windowInsetsPadding(WindowInsets.statusBars)
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 14.dp)
@@ -177,9 +168,10 @@ fun SidebarDrawerContent(
                     modifier = Modifier.testTag("close_sidebar_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MenuOpen,
+                        imageVector = MelIcons.SidebarClose,
                         contentDescription = "Tutup panel samping",
-                        tint = colors.textSecondary
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -190,11 +182,11 @@ fun SidebarDrawerContent(
         // New Chat Frosted Button
         Surface(
             onClick = onNewChat,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = colors.glassSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(16.dp))
                 .testTag("sidebar_new_chat_button")
         ) {
             Row(
@@ -203,7 +195,7 @@ fun SidebarDrawerContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = MelIcons.Plus,
                     contentDescription = null,
                     tint = colors.textPrimary,
                     modifier = Modifier.size(18.dp)
@@ -224,14 +216,14 @@ fun SidebarDrawerContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(colors.bgHover)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-                .padding(start = 10.dp, end = 4.dp),
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+                .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                imageVector = MelIcons.Search,
                 contentDescription = null,
                 tint = colors.textMuted,
                 modifier = Modifier.size(16.dp)
@@ -268,10 +260,10 @@ fun SidebarDrawerContent(
             if (searchQuery.isNotEmpty()) {
                 IconButton(onClick = { onSearchQueryChange("") }) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = MelIcons.Close,
                         contentDescription = "Bersihkan pencarian",
                         tint = colors.textMuted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -308,7 +300,8 @@ fun SidebarDrawerContent(
                             renamingConv = conv
                             renameText = conv.title
                         },
-                        onDelete = { onDeleteConversation(conv.id) }
+                        onDelete = { onDeleteConversation(conv.id) },
+                        modifier = Modifier.animateItem()
                     )
                 }
                 item { Spacer(Modifier.height(10.dp)) }
@@ -326,7 +319,8 @@ fun SidebarDrawerContent(
                             renamingConv = conv
                             renameText = conv.title
                         },
-                        onDelete = { onDeleteConversation(conv.id) }
+                        onDelete = { onDeleteConversation(conv.id) },
+                        modifier = Modifier.animateItem()
                     )
                 }
                 item { Spacer(Modifier.height(10.dp)) }
@@ -344,7 +338,8 @@ fun SidebarDrawerContent(
                             renamingConv = conv
                             renameText = conv.title
                         },
-                        onDelete = { onDeleteConversation(conv.id) }
+                        onDelete = { onDeleteConversation(conv.id) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -367,7 +362,7 @@ fun SidebarDrawerContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    imageVector = if (isDarkMode) MelIcons.Sun else MelIcons.Moon,
                     contentDescription = "Ganti tema",
                     tint = colors.textSecondary,
                     modifier = Modifier.size(18.dp)
@@ -477,12 +472,15 @@ fun SidebarDrawerContent(
     if (toRename != null) {
         AlertDialog(
             onDismissRequest = { renamingConv = null },
-            title = { Text("Ubah judul percakapan") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = colors.glassMenu,
+            title = { Text("Ubah judul percakapan", fontFamily = NewsreaderFontFamily) },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it.take(120) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text("Judul") },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -529,28 +527,29 @@ private fun ConversationRow(
     onClick: () -> Unit,
     onPin: () -> Unit,
     onRename: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = MelTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) colors.bgActive else androidx.compose.ui.graphics.Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (active) colors.bgActive else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 2.dp),
+            .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (conv.pinned) {
             Icon(
-                imageVector = Icons.Rounded.PushPin,
+                imageVector = MelIcons.Pin,
                 contentDescription = "Disematkan",
                 tint = colors.textMuted,
                 modifier = Modifier
+                    .padding(end = 6.dp)
                     .size(13.dp)
-                    .padding(end = 4.dp)
             )
         }
         Text(
@@ -568,55 +567,93 @@ private fun ConversationRow(
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    imageVector = MelIcons.MoreHorizontal,
                     contentDescription = "Opsi percakapan",
                     tint = colors.textMuted,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = colors.glassMenu
+                shape = RoundedCornerShape(20.dp),
+                containerColor = colors.glassMenu,
+                shadowElevation = 14.dp,
+                tonalElevation = 0.dp,
+                border = BorderStroke(1.dp, colors.borderHairline)
             ) {
                 DropdownMenuItem(
-                    text = { Text(if (conv.pinned) "Lepas sematan" else "Sematkan") },
+                    text = {
+                        Text(
+                            if (conv.pinned) "Lepas sematan" else "Sematkan",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 13.5.sp
+                        )
+                    },
                     leadingIcon = {
                         Icon(
-                            if (conv.pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin,
+                            MelIcons.Pin,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(17.dp)
                         )
                     },
                     onClick = {
                         menuExpanded = false
                         onPin()
-                    }
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
                 DropdownMenuItem(
-                    text = { Text("Ubah judul") },
+                    text = {
+                        Text(
+                            "Ubah judul",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 13.5.sp
+                        )
+                    },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            MelIcons.Edit,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
                     },
                     onClick = {
                         menuExpanded = false
                         onRename()
-                    }
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
                 DropdownMenuItem(
-                    text = { Text("Hapus", color = colors.danger) },
+                    text = {
+                        Text(
+                            "Hapus",
+                            color = colors.danger,
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 13.5.sp
+                        )
+                    },
                     leadingIcon = {
                         Icon(
-                            Icons.Rounded.DeleteOutline,
+                            MelIcons.Trash,
                             contentDescription = null,
                             tint = colors.danger,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     },
                     onClick = {
                         menuExpanded = false
                         onDelete()
-                    }
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
         }

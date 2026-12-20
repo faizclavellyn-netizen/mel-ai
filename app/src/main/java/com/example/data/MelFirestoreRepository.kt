@@ -89,6 +89,12 @@ class MelFirestoreRepository(
                     if (safeEmail.isNotEmpty()) put("email", safeEmail)
                     put("credits", MAX_MEL_CREDITS)
                     put("lastCreditResetAt", System.currentTimeMillis())
+                    put("birthDay", 0)
+                    put("birthMonth", 0)
+                    put("birthYear", 0)
+                    put("onboardingCompleted", false)
+                    put("termsAcceptedAt", 0L)
+                    put("updatesOptIn", false)
                     put("preferredModel", MelModelMode.MEL_4_QUANTUM.wireValue)
                     put("darkMode", false)
                     put("createdAt", FieldValue.serverTimestamp())
@@ -105,11 +111,52 @@ class MelFirestoreRepository(
         }
     }
 
+    suspend fun completeOnboarding(
+        userId: String,
+        displayName: String,
+        birthDay: Int,
+        birthMonth: Int,
+        birthYear: Int,
+        updatesOptIn: Boolean,
+        termsAcceptedAt: Long
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+            val safeYear = birthYear.coerceIn(1900, 2026)
+            val safeMonth = birthMonth.coerceIn(1, 12)
+            val safeDay = birthDay.coerceIn(1, daysInMonth(safeMonth, safeYear))
+            userDoc(uid).update(
+                mapOf(
+                    "displayName" to safeName,
+                    "birthDay" to safeDay,
+                    "birthMonth" to safeMonth,
+                    "birthYear" to safeYear,
+                    "onboardingCompleted" to true,
+                    "termsAcceptedAt" to termsAcceptedAt.coerceAtLeast(0L),
+                    "updatesOptIn" to updatesOptIn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateProfileDetails(
         userId: String,
         displayName: String,
         username: String,
-        bio: String
+        bio: String,
+        birthDay: Int,
+        birthMonth: Int,
+        birthYear: Int
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -121,14 +168,27 @@ class MelFirestoreRepository(
                 .replace(Regex("[^a-z0-9._]"), "")
                 .take(32)
             val safeBio = bio.trim().take(200)
-            userDoc(uid).update(
+            val hasBirth = birthDay in 1..31 && birthMonth in 1..12 && birthYear in 1900..2026
+            val payload = if (hasBirth) {
+                val maxDay = daysInMonth(birthMonth, birthYear)
+                mapOf(
+                    "displayName" to safeName,
+                    "username" to safeUsername,
+                    "bio" to safeBio,
+                    "birthDay" to birthDay.coerceIn(1, maxDay),
+                    "birthMonth" to birthMonth,
+                    "birthYear" to birthYear,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            } else {
                 mapOf(
                     "displayName" to safeName,
                     "username" to safeUsername,
                     "bio" to safeBio,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            }
+            userDoc(uid).update(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

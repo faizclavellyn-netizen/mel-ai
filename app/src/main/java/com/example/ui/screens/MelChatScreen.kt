@@ -20,13 +20,20 @@ import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,16 +63,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
@@ -88,10 +89,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -123,7 +126,9 @@ import com.example.ui.components.ComposerDock
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.MelBlobCanvas
+import com.example.ui.components.MelIcons
 import com.example.ui.components.MelMiniBlobAvatar
+import com.example.ui.components.OnboardingConsentDialog
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
 import com.example.ui.components.SidebarDrawerContent
@@ -201,6 +206,7 @@ fun MelChatScreen(
         ?: defaultUsernameFrom(effectiveDisplayName, effectiveEmail)
     val effectiveBio = profile?.bio.orEmpty()
     val effectiveCredits = profile?.credits ?: MAX_MEL_CREDITS
+    val showOnboarding = profile != null && profile?.onboardingCompleted == false
 
     // Text-to-Speech (id-ID)
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -352,9 +358,41 @@ fun MelChatScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpandedTablet = maxWidth >= 840.dp
+        val isDrawerOpenOrOpening = !isExpandedTablet && drawerState.targetValue == DrawerValue.Open
+        val focusBlurRadius by animateDpAsState(
+            targetValue = when {
+                showOnboarding -> 14.dp
+                isDrawerOpenOrOpening -> 14.dp
+                else -> 0.dp
+            },
+            animationSpec = tween(durationMillis = 260),
+            label = "workspaceFocusBlur"
+        )
+        val workspaceScale by animateFloatAsState(
+            targetValue = when {
+                isDrawerOpenOrOpening -> 0.972f
+                showOnboarding -> 0.985f
+                else -> 1f
+            },
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+            label = "workspaceFocusScale"
+        )
+        val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && focusBlurRadius > 0.dp) {
+            Modifier.blur(focusBlurRadius)
+        } else {
+            Modifier
+        }
 
         val mainWorkspace: @Composable (showMenuBtn: Boolean) -> Unit = { showMenuBtn ->
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = workspaceScale
+                        scaleY = workspaceScale
+                    }
+                    .then(blurMod)
+            ) {
                 LiquidBackdrop(isAgentMode = isAgent)
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -374,9 +412,10 @@ fun MelChatScreen(
                                     modifier = Modifier.testTag("open_sidebar_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Menu,
+                                        imageVector = MelIcons.Menu,
                                         contentDescription = "Buka riwayat percakapan",
-                                        tint = colors.textSecondary
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
@@ -403,9 +442,10 @@ fun MelChatScreen(
                                     modifier = Modifier.testTag("open_sandbox_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Terminal,
+                                        imageVector = MelIcons.Terminal,
                                         contentDescription = "Buka atau tutup Terminal",
-                                        tint = colors.textPrimary
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -415,10 +455,10 @@ fun MelChatScreen(
                                 modifier = Modifier.testTag("top_new_chat_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.EditNote,
+                                    imageVector = MelIcons.NewChat,
                                     contentDescription = "Obrolan baru",
                                     tint = colors.textSecondary,
-                                    modifier = Modifier.size(23.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
@@ -486,7 +526,7 @@ fun MelChatScreen(
                                 )
                                 IconButton(onClick = { viewModel.clearError() }) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = MelIcons.Close,
                                         contentDescription = "Tutup pesan error",
                                         tint = colors.danger,
                                         modifier = Modifier.size(18.dp)
@@ -506,34 +546,47 @@ fun MelChatScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        if (showEmptyHero) {
-                            HeroEmptyStage(
-                                mood = uiState.blobMood,
-                                isAgentMode = isAgent,
-                                isDarkMode = colors.isDark,
-                                onBlobClick = { viewModel.triggerHappyBlob() },
-                                onStarterClick = { starter -> viewModel.sendOrStop(starter.prompt) }
-                            )
-                        } else {
-                            ActiveChatThread(
-                                messages = messages,
-                                streamState = uiState.streamState,
-                                activeConvId = uiState.activeConversationId,
-                                isAgentMode = isAgent,
-                                editingMessageId = uiState.editingMessageId,
-                                expandedCotIds = uiState.expandedCotMessageIds,
-                                onCopyText = { copyToClipboard(it) },
-                                onCopyCode = { copyToClipboard(it, "Kode disalin") },
-                                onPreviewCode = { lang, code -> viewModel.openCodeInSandbox(lang, code) },
-                                onLike = { msg -> viewModel.toggleFeedback(msg, 1) },
-                                onDislike = { msg -> viewModel.toggleFeedback(msg, -1) },
-                                onSpeak = { speakText(it) },
-                                onRegenerate = { viewModel.regenerateLastReply() },
-                                onStartEdit = { viewModel.startEditingMessage(it) },
-                                onSaveEdit = { msg, text -> viewModel.editAndResendMessage(msg, text) },
-                                onToggleCot = { viewModel.toggleCotForMessage(it) },
-                                onToggleStreamingCot = { viewModel.toggleStreamingCotExpanded() }
-                            )
+                        AnimatedContent(
+                            targetState = showEmptyHero,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) +
+                                    slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 14 } +
+                                    scaleIn(initialScale = 0.97f, animationSpec = tween(240))) togetherWith
+                                    (fadeOut(tween(170)) +
+                                        slideOutVertically(tween(180)) { -it / 18 })
+                            },
+                            label = "heroThreadTransition",
+                            modifier = Modifier.fillMaxSize()
+                        ) { empty ->
+                            if (empty) {
+                                HeroEmptyStage(
+                                    mood = uiState.blobMood,
+                                    isAgentMode = isAgent,
+                                    isDarkMode = colors.isDark,
+                                    onBlobClick = { viewModel.triggerHappyBlob() },
+                                    onStarterClick = { starter -> viewModel.sendOrStop(starter.prompt) }
+                                )
+                            } else {
+                                ActiveChatThread(
+                                    messages = messages,
+                                    streamState = uiState.streamState,
+                                    activeConvId = uiState.activeConversationId,
+                                    isAgentMode = isAgent,
+                                    editingMessageId = uiState.editingMessageId,
+                                    expandedCotIds = uiState.expandedCotMessageIds,
+                                    onCopyText = { copyToClipboard(it) },
+                                    onCopyCode = { copyToClipboard(it, "Kode disalin") },
+                                    onPreviewCode = { lang, code -> viewModel.openCodeInSandbox(lang, code) },
+                                    onLike = { msg -> viewModel.toggleFeedback(msg, 1) },
+                                    onDislike = { msg -> viewModel.toggleFeedback(msg, -1) },
+                                    onSpeak = { speakText(it) },
+                                    onRegenerate = { viewModel.regenerateLastReply() },
+                                    onStartEdit = { viewModel.startEditingMessage(it) },
+                                    onSaveEdit = { msg, text -> viewModel.editAndResendMessage(msg, text) },
+                                    onToggleCot = { viewModel.toggleCotForMessage(it) },
+                                    onToggleStreamingCot = { viewModel.toggleStreamingCotExpanded() }
+                                )
+                            }
                         }
 
                         // Floating Toast Pill
@@ -689,6 +742,9 @@ fun MelChatScreen(
             displayName = effectiveDisplayName,
             username = effectiveUsername,
             bio = effectiveBio,
+            birthDay = profile?.birthDay ?: 0,
+            birthMonth = profile?.birthMonth ?: 0,
+            birthYear = profile?.birthYear ?: 0,
             email = effectiveEmail,
             credits = effectiveCredits,
             currentModel = uiState.modelMode,
@@ -711,8 +767,15 @@ fun MelChatScreen(
                     viewModel.showToast("Banner profil dihapus")
                 }
             },
-            onSaveProfile = { newName, newUsername, newBio ->
-                viewModel.updateProfileDetails(newName, newUsername, newBio)
+            onSaveProfile = { newName, newUsername, newBio, newBirthDay, newBirthMonth, newBirthYear ->
+                viewModel.updateProfileDetails(
+                    displayName = newName,
+                    username = newUsername,
+                    bio = newBio,
+                    birthDay = newBirthDay,
+                    birthMonth = newBirthMonth,
+                    birthYear = newBirthYear
+                )
             },
             onSignOut = {
                 showProfileSheet = false
@@ -720,6 +783,24 @@ fun MelChatScreen(
                 signOutUser(credentialManager, scope)
             },
             onDismiss = { showProfileSheet = false }
+        )
+    }
+
+    if (showOnboarding) {
+        OnboardingConsentDialog(
+            initialDisplayName = effectiveDisplayName,
+            initialBirthDay = profile?.birthDay ?: 0,
+            initialBirthMonth = profile?.birthMonth ?: 0,
+            initialBirthYear = profile?.birthYear ?: 0,
+            onComplete = { chosenName, day, month, year, updatesOptIn ->
+                viewModel.completeOnboarding(
+                    displayName = chosenName,
+                    birthDay = day,
+                    birthMonth = month,
+                    birthYear = year,
+                    updatesOptIn = updatesOptIn
+                )
+            }
         )
     }
 
@@ -869,7 +950,9 @@ private fun ActiveChatThread(
     ) {
         itemsIndexed(messages, key = { _, msg -> msg.id }) { idx, msg ->
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem(),
                 contentAlignment = Alignment.Center
             ) {
                 Box(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
@@ -905,7 +988,9 @@ private fun ActiveChatThread(
         if (hasStreamForConv) {
             item(key = "streaming_bubble") {
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -1061,7 +1146,7 @@ private fun UserMessageItem(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            Icons.Outlined.Description,
+                                            MelIcons.FileDoc,
                                             contentDescription = null,
                                             tint = colors.textSecondary,
                                             modifier = Modifier.size(13.dp)
@@ -1098,7 +1183,7 @@ private fun UserMessageItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Edit,
+                    imageVector = MelIcons.Edit,
                     contentDescription = "Edit pesan",
                     tint = colors.textMuted,
                     modifier = Modifier.size(13.dp)

@@ -17,6 +17,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,18 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -342,54 +333,112 @@ fun ComposerDock(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                // Attach Button + Dropdown Menu
+                                // Attach Button + Rounded Dropdown Menu
                                 Box {
                                     IconButton(
                                         onClick = { attachMenuOpen = true },
                                         modifier = Modifier.testTag("attach_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Add,
+                                            imageVector = MelIcons.Plus,
                                             contentDescription = "Lampirkan",
                                             tint = colors.textSecondary,
                                             modifier = Modifier
-                                                .size(22.dp)
+                                                .size(21.dp)
                                                 .rotate(attachRotate)
                                         )
                                     }
                                     DropdownMenu(
                                         expanded = attachMenuOpen,
                                         onDismissRequest = { attachMenuOpen = false },
-                                        containerColor = colors.glassMenu
+                                        shape = RoundedCornerShape(22.dp),
+                                        containerColor = colors.glassMenu,
+                                        shadowElevation = 16.dp,
+                                        tonalElevation = 0.dp,
+                                        border = BorderStroke(1.dp, colors.borderHairline)
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("Kamera") },
-                                            leadingIcon = { Icon(Icons.Rounded.CameraAlt, contentDescription = null) },
+                                            text = {
+                                                Text(
+                                                    "Kamera",
+                                                    fontFamily = PlusJakartaSansFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colors.textPrimary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    MelIcons.Camera,
+                                                    contentDescription = null,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            },
                                             onClick = {
                                                 attachMenuOpen = false
                                                 onPickCamera()
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(14.dp))
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Gambar Galeri") },
-                                            leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                            text = {
+                                                Text(
+                                                    "Gambar Galeri",
+                                                    fontFamily = PlusJakartaSansFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colors.textPrimary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    MelIcons.Gallery,
+                                                    contentDescription = null,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            },
                                             onClick = {
                                                 attachMenuOpen = false
                                                 onPickGallery()
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(14.dp))
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("File") },
-                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                            text = {
+                                                Text(
+                                                    "File",
+                                                    fontFamily = PlusJakartaSansFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colors.textPrimary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    MelIcons.FileDoc,
+                                                    contentDescription = null,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            },
                                             onClick = {
                                                 attachMenuOpen = false
                                                 onPickFile()
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(14.dp))
                                         )
                                     }
                                 }
 
-                                // Model Picker Pill
+                                // Model Picker Pill + Rounded Menu
                                 Box {
                                     Surface(
                                         onClick = { modelMenuOpen = true },
@@ -402,7 +451,7 @@ fun ComposerDock(
                                                 .heightIn(min = 38.dp)
                                                 .padding(horizontal = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Text(
                                                 text = modelMode.displayName,
@@ -413,11 +462,11 @@ fun ComposerDock(
                                                 maxLines = 1
                                             )
                                             Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                imageVector = MelIcons.ChevronUp,
                                                 contentDescription = "Pilih model",
                                                 tint = colors.textMuted,
                                                 modifier = Modifier
-                                                    .size(16.dp)
+                                                    .size(15.dp)
                                                     .rotate(modelChevronRotate)
                                             )
                                         }
@@ -426,22 +475,41 @@ fun ComposerDock(
                                     DropdownMenu(
                                         expanded = modelMenuOpen,
                                         onDismissRequest = { modelMenuOpen = false },
-                                        containerColor = colors.glassMenu
+                                        shape = RoundedCornerShape(22.dp),
+                                        containerColor = colors.glassMenu,
+                                        shadowElevation = 16.dp,
+                                        tonalElevation = 0.dp,
+                                        border = BorderStroke(1.dp, colors.borderHairline)
                                     ) {
                                         MelModelMode.entries.forEach { option ->
                                             val selected = option == modelMode
+                                            val optIcon = when (option) {
+                                                MelModelMode.MEL_4_QUANTUM -> MelIcons.Sparkle
+                                                MelModelMode.MEL_35_QUANTUM -> MelIcons.Layers
+                                                MelModelMode.MEL_3_LYRIA -> MelIcons.Bolt
+                                            }
                                             DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = optIcon,
+                                                        contentDescription = null,
+                                                        tint = if (selected) colors.textPrimary else colors.textSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
                                                 text = {
                                                     Column {
                                                         Text(
                                                             text = option.displayName,
-                                                            fontWeight = FontWeight.Medium,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                             fontSize = 13.5.sp,
+                                                            fontFamily = PlusJakartaSansFontFamily,
                                                             color = colors.textPrimary
                                                         )
                                                         Text(
                                                             text = "${option.description} · -${option.creditCost} kredit",
                                                             fontSize = 11.5.sp,
+                                                            fontFamily = PlusJakartaSansFontFamily,
                                                             color = colors.textMuted
                                                         )
                                                     }
@@ -449,17 +517,24 @@ fun ComposerDock(
                                                 trailingIcon = {
                                                     if (selected) {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Check,
+                                                            imageVector = MelIcons.Check,
                                                             contentDescription = "Terpilih",
                                                             tint = colors.textPrimary,
-                                                            modifier = Modifier.size(18.dp)
+                                                            modifier = Modifier.size(17.dp)
                                                         )
                                                     }
                                                 },
                                                 onClick = {
                                                     modelMenuOpen = false
                                                     onModelChange(option)
-                                                }
+                                                },
+                                                modifier = Modifier
+                                                    .padding(horizontal = 6.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(
+                                                        if (selected) colors.bgHover else Color.Transparent,
+                                                        RoundedCornerShape(14.dp)
+                                                    )
                                             )
                                         }
                                     }
@@ -486,10 +561,10 @@ fun ComposerDock(
                                         modifier = Modifier.testTag("voice_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Mic,
+                                            imageVector = MelIcons.Mic,
                                             contentDescription = if (isRecordingVoice) "Hentikan dikte" else "Dikte suara",
                                             tint = if (isRecordingVoice) MelPink else colors.textSecondary,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
@@ -588,7 +663,7 @@ private fun ModeSwitcherPill(
         Row(modifier = Modifier.fillMaxWidth()) {
             ModePillTab(
                 label = "Percakapan",
-                icon = Icons.Rounded.ChatBubbleOutline,
+                icon = MelIcons.ChatBubble,
                 selected = !isAgent,
                 activeTint = colors.textPrimary,
                 onClick = { onModeChange(AppMode.CHAT) },
@@ -598,7 +673,7 @@ private fun ModeSwitcherPill(
             )
             ModePillTab(
                 label = "Agent",
-                icon = Icons.Rounded.Terminal,
+                icon = MelIcons.Terminal,
                 selected = isAgent,
                 activeTint = colors.textPrimary,
                 onClick = { onModeChange(AppMode.AGENT) },
@@ -678,7 +753,7 @@ private fun AttachmentChip(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.Description,
+                    imageVector = MelIcons.FileDoc,
                     contentDescription = null,
                     tint = colors.textSecondary,
                     modifier = Modifier.size(18.dp)
@@ -694,10 +769,10 @@ private fun AttachmentChip(
             )
             IconButton(onClick = onRemove) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = MelIcons.Close,
                     contentDescription = "Hapus lampiran",
                     tint = colors.textMuted,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }

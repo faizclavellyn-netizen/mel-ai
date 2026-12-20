@@ -33,6 +33,30 @@
           "type": "integer",
           "description": "Epoch millis of last silent credit cycle reset."
         },
+        "birthDay": {
+          "type": "integer",
+          "description": "Birth day (1-31, or 0 if unset)."
+        },
+        "birthMonth": {
+          "type": "integer",
+          "description": "Birth month (1-12, or 0 if unset)."
+        },
+        "birthYear": {
+          "type": "integer",
+          "description": "Birth year (1900-2026, or 0 if unset)."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether post-login consent and profile setup modal has been completed."
+        },
+        "termsAcceptedAt": {
+          "type": "integer",
+          "description": "Epoch millis when required policies were accepted."
+        },
+        "updatesOptIn": {
+          "type": "boolean",
+          "description": "Optional consent for product updates and tips."
+        },
         "preferredModel": {
           "type": "string",
           "enum": ["mel-4-quantum", "mel-35-quantum", "mel-3-lyria"],
