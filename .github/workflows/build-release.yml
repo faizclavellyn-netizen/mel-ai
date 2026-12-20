@@ -44,6 +44,16 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
 
+      - name: Verify google-services.json
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ -f "google-services.json" ]; then
+            cp google-services.json app/google-services.json
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::error::File app/google-services.json tidak ditemukan di repo GitHub. Upload google-services.json ke folder app/ di GitHub."
+            exit 1
+          fi
+
       - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
