@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,6 +13,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -106,6 +112,7 @@ fun ComposerDock(
     attachments: List<PendingAttachment>,
     isGenerating: Boolean,
     isRecordingVoice: Boolean,
+    showModeSwitcher: Boolean = true,
     onInputChange: (String) -> Unit,
     onModeChange: (AppMode) -> Unit,
     onModelChange: (MelModelMode) -> Unit,
@@ -154,20 +161,10 @@ fun ComposerDock(
     val sendGradStart by animateColorAsState(if (isAgent) AgentTeal else colors.accentSolid, colorAnim, label = "send1")
     val sendGradEnd by animateColorAsState(if (isAgent) AgentOrange else colors.accentSolid, colorAnim, label = "send2")
     val cursorColor by animateColorAsState(if (isAgent) AgentOrange else colors.textPrimary, colorAnim, label = "cursor")
-    val borderStart by animateColorAsState(
-        if (isAgent) AgentCyan.copy(alpha = 0.50f) else colors.borderHairline,
-        colorAnim,
-        label = "border1"
-    )
-    val borderMid by animateColorAsState(
-        if (isAgent) AgentSky.copy(alpha = 0.42f) else colors.borderHairline,
-        colorAnim,
-        label = "border2"
-    )
-    val borderEnd by animateColorAsState(
-        if (isAgent) AgentOrange.copy(alpha = 0.52f) else colors.borderHairline,
-        colorAnim,
-        label = "border3"
+    val composerBorderColor by animateColorAsState(
+        targetValue = if (inputFocused) colors.borderStrong else colors.borderHairline,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "composerBorder"
     )
 
     val canSend = isGenerating || inputText.isNotBlank() || attachments.isNotEmpty()
@@ -187,26 +184,36 @@ fun ComposerDock(
                 .widthIn(max = 720.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Mode Switcher Pill: Percakapan | Agent
-            ModeSwitcherPill(
-                appMode = appMode,
-                onModeChange = onModeChange
-            )
+            // Mode Switcher Pill: visible only before a conversation starts (Focus Mode)
+            AnimatedVisibility(
+                visible = showModeSwitcher,
+                enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ModeSwitcherPill(
+                        appMode = appMode,
+                        onModeChange = onModeChange
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
 
-            Spacer(Modifier.height(10.dp))
-
-            // Composer Container with Soft Multi-Pool Radial Glow (matches HTML .composer-pulse-glow)
+            // Composer Container with Ultra-Soft Feathered Glow (faithful to HTML .composer-pulse-glow)
             Box(modifier = Modifier.fillMaxWidth()) {
+                // IMPORTANT: Do NOT apply .alpha() on this blurred Canvas!
+                // Applying .alpha() forces a clipped offscreen saveLayer that turns the glow into a hard box.
+                // Instead, opacity is multiplied directly into every radial gradient stop, and the Canvas
+                // extends generously beyond the visible aura so every pool fades to Transparent cleanly.
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(132.dp)
                         .align(Alignment.TopCenter)
-                        .offset(y = (-24).dp)
-                        .alpha((glowPulse * focusGlowBoost * if (colors.isDark) 0.72f else 0.86f).coerceIn(0f, 1f))
+                        .offset(y = (-56).dp)
                         .then(
                             if (hasHardwareBlur) {
-                                Modifier.blur(20.dp, BlurredEdgeTreatment.Unbounded)
+                                Modifier.blur(26.dp, BlurredEdgeTreatment.Unbounded)
                             } else {
                                 Modifier
                             }
@@ -214,57 +221,45 @@ fun ComposerDock(
                 ) {
                     val w = size.width
                     val h = size.height
-                    val drift = sin(glowPhase) * w * 0.08f
-                    val drift2 = sin(glowPhase + 1.4f) * w * 0.06f
-                    val baseAlpha = if (hasHardwareBlur) 0.85f else 0.50f
+                    val drift = sin(glowPhase) * w * 0.06f
+                    val drift2 = sin(glowPhase + 1.4f) * w * 0.045f
+                    val masterOpacity = (
+                        glowPulse *
+                            focusGlowBoost *
+                            if (colors.isDark) 0.56f else 0.72f
+                        ).coerceIn(0f, 1f)
+                    val base = masterOpacity * if (hasHardwareBlur) 0.92f else 0.48f
+                    val scaleY = 0.50f + 0.14f * glowPulse
 
-                    // Left radial glow pool (Cyan)
-                    val cLeft = Offset(w * 0.22f + drift, h * 0.68f)
-                    val rLeft = w * 0.36f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to glowStart.copy(alpha = baseAlpha),
-                            0.42f to glowStart.copy(alpha = baseAlpha * 0.45f),
-                            0.78f to glowStart.copy(alpha = baseAlpha * 0.12f),
-                            1.0f to Color.Transparent,
-                            center = cLeft,
-                            radius = rLeft
-                        ),
-                        center = cLeft,
-                        radius = rLeft
-                    )
+                    fun drawSoftPool(color: Color, cx: Float, cy: Float, radiusPx: Float, weight: Float) {
+                        val a = (base * weight).coerceIn(0f, 1f)
+                        scale(scaleX = 1.65f, scaleY = scaleY, pivot = Offset(cx, cy)) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.00f to color.copy(alpha = a),
+                                    0.22f to color.copy(alpha = a * 0.72f),
+                                    0.44f to color.copy(alpha = a * 0.36f),
+                                    0.66f to color.copy(alpha = a * 0.13f),
+                                    0.85f to color.copy(alpha = a * 0.03f),
+                                    1.00f to Color.Transparent,
+                                    center = Offset(cx, cy),
+                                    radius = radiusPx
+                                ),
+                                center = Offset(cx, cy),
+                                radius = radiusPx
+                            )
+                        }
+                    }
 
-                    // Center radial glow pool (Violet / Sky)
-                    val cMid = Offset(w * 0.50f - drift2, h * 0.60f)
-                    val rMid = w * 0.38f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to glowMid.copy(alpha = baseAlpha * 1.05f),
-                            0.42f to glowMid.copy(alpha = baseAlpha * 0.48f),
-                            0.78f to glowMid.copy(alpha = baseAlpha * 0.12f),
-                            1.0f to Color.Transparent,
-                            center = cMid,
-                            radius = rMid
-                        ),
-                        center = cMid,
-                        radius = rMid
-                    )
+                    val poolRadius = minOf(w * 0.24f, h * 0.62f)
+                    val baseCy = h * 0.56f
 
-                    // Right radial glow pool (Pink / Orange)
-                    val cRight = Offset(w * 0.78f - drift, h * 0.68f)
-                    val rRight = w * 0.36f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to glowEnd.copy(alpha = baseAlpha),
-                            0.42f to glowEnd.copy(alpha = baseAlpha * 0.45f),
-                            0.78f to glowEnd.copy(alpha = baseAlpha * 0.12f),
-                            1.0f to Color.Transparent,
-                            center = cRight,
-                            radius = rRight
-                        ),
-                        center = cRight,
-                        radius = rRight
-                    )
+                    // Left pool (Cyan)
+                    drawSoftPool(glowStart, w * 0.25f + drift, baseCy + 4.dp.toPx(), poolRadius, 0.94f)
+                    // Center pool (Lavender / Sky)
+                    drawSoftPool(glowMid, w * 0.50f - drift2, baseCy - 2.dp.toPx(), poolRadius * 1.12f, 1.0f)
+                    // Right pool (Pink / Orange)
+                    drawSoftPool(glowEnd, w * 0.75f - drift, baseCy + 4.dp.toPx(), poolRadius, 0.90f)
                 }
 
                 Surface(
@@ -274,8 +269,8 @@ fun ComposerDock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(
-                            width = if (isAgent) 1.2.dp else 1.dp,
-                            brush = Brush.linearGradient(listOf(borderStart, borderMid, borderEnd)),
+                            width = 1.dp,
+                            color = composerBorderColor,
                             shape = RoundedCornerShape(26.dp)
                         )
                 ) {

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppMode
 import com.example.data.BlobMood
+import com.example.data.CREDIT_RESET_INTERVAL_MS
 import com.example.data.ChatMessageDoc
 import com.example.data.ConversationDoc
 import com.example.data.DEFAULT_SANDBOX_HTML
@@ -19,6 +20,7 @@ import com.example.data.TerminalEntry
 import com.example.data.TerminalLineKind
 import com.example.data.UserProfile
 import com.example.data.defaultTerminalLogs
+import com.example.data.defaultUsernameFrom
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -164,15 +166,40 @@ class MelViewModel(
         }
         viewModelScope.launch {
             userProfile.collect { profile ->
-                if (profile != null && !profileSyncedOnce) {
-                    profileSyncedOnce = true
-                    _uiState.update {
-                        it.copy(
-                            darkMode = profile.darkMode,
-                            modelMode = MelModelMode.fromWire(profile.preferredModel)
-                        )
+                if (profile != null) {
+                    if (!profileSyncedOnce) {
+                        profileSyncedOnce = true
+                        _uiState.update {
+                            it.copy(
+                                darkMode = profile.darkMode,
+                                modelMode = MelModelMode.fromWire(profile.preferredModel)
+                            )
+                        }
                     }
+                    maybeResetCreditsSilently(profile)
                 }
+            }
+        }
+    }
+
+    private var creditResetInFlight = false
+
+    private fun maybeResetCreditsSilently(profile: UserProfile) {
+        if (creditResetInFlight) return
+        val now = System.currentTimeMillis()
+        val lastReset = profile.lastCreditResetAt.takeIf { it > 0L }
+            ?: (profile.createdAt?.toDate()?.time ?: now)
+        if (now - lastReset >= CREDIT_RESET_INTERVAL_MS && profile.credits < MAX_MEL_CREDITS) {
+            creditResetInFlight = true
+            viewModelScope.launch {
+                repository.updateCreditsWithResetTime(currentUserId, MAX_MEL_CREDITS, now)
+                creditResetInFlight = false
+            }
+        } else if (profile.lastCreditResetAt == 0L) {
+            creditResetInFlight = true
+            viewModelScope.launch {
+                repository.updateCreditsWithResetTime(currentUserId, profile.credits, lastReset)
+                creditResetInFlight = false
             }
         }
     }
@@ -262,11 +289,17 @@ class MelViewModel(
         }
     }
 
-    fun resetCredits() {
+    fun updateProfileDetails(displayName: String, username: String, bio: String) {
+        val cleanName = displayName.trim().ifBlank { userDisplayName }
+        val cleanUsername = username.trim().lowercase()
+            .removePrefix("@")
+            .replace(Regex("[^a-z0-9._]"), "")
+            .ifBlank { defaultUsernameFrom(cleanName, userEmail) }
+        val cleanBio = bio.trim().take(200)
         viewModelScope.launch {
-            repository.updateCredits(currentUserId, MAX_MEL_CREDITS)
-                .onSuccess { showToast("Kredit direset ke 5.000") }
-                .onFailure { showToast("Gagal mereset kredit") }
+            repository.updateProfileDetails(currentUserId, cleanName, cleanUsername, cleanBio)
+                .onSuccess { showToast("Profil berhasil disimpan") }
+                .onFailure { showToast("Gagal menyimpan perubahan profil") }
         }
     }
 
@@ -389,12 +422,23 @@ class MelViewModel(
         val pendingAttachments = state.attachments.toList()
         if (prompt.isEmpty() && pendingAttachments.isEmpty()) return
 
-        val currentCredits = userProfile.value?.credits ?: MAX_MEL_CREDITS
-        val cost = state.modelMode.creditCost
-        if (currentCredits < cost) {
-            showToast("Kredit habis — klik Reset di profil")
-            return
+        val profileSnap = userProfile.value
+        val nowMs = System.currentTimeMillis()
+        val lastReset = profileSnap?.lastCreditResetAt?.takeIf { it > 0L }
+            ?: (profileSnap?.createdAt?.toDate()?.time ?: nowMs)
+        val eligibleSilentReset = profileSnap != null &&
+            (nowMs - lastReset >= CREDIT_RESET_INTERVAL_MS) &&
+            profileSnap.credits < MAX_MEL_CREDITS
+
+        val currentCredits = if (eligibleSilentReset) {
+            viewModelScope.launch {
+                repository.updateCreditsWithResetTime(currentUserId, MAX_MEL_CREDITS, nowMs)
+            }
+            MAX_MEL_CREDITS
+        } else {
+            profileSnap?.credits ?: MAX_MEL_CREDITS
         }
+        val cost = state.modelMode.creditCost
 
         val effectivePrompt = prompt.ifBlank { "Mohon periksa lampiran ini." }
         val priorHistory = messages.value.toList()
@@ -458,11 +502,47 @@ class MelViewModel(
                 return@launch
             }
 
+            // If credits are depleted, Mel AI replies briefly without mentioning any reset schedule.
+            if (currentCredits < cost) {
+                val depletedReply = "Maaf, saldo kredit Mel Coin kamu saat ini sudah habis. Silakan coba lagi nanti ya."
+                repository.addMessage(
+                    userId = currentUserId,
+                    convId = convId,
+                    role = "assistant",
+                    text = depletedReply,
+                    modelName = modelMode.displayName,
+                    seq = seqUser + 1L
+                )
+                repository.updateConversationMeta(
+                    userId = currentUserId,
+                    convId = convId,
+                    preview = depletedReply.take(160),
+                    mode = mode,
+                    modelMode = modelMode
+                )
+                _uiState.update { it.copy(streamState = StreamState.Idle, blobMood = BlobMood.IDLE) }
+                return@launch
+            }
+
             // Deduct credits in background
             repository.updateCredits(currentUserId, (currentCredits - cost).coerceAtLeast(0L))
 
-            if (mode == AppMode.AGENT) {
-                appendTerminalLog("$ agent run \"${effectivePrompt.take(46)}\"", TerminalLineKind.CMD)
+            val shouldAutoOpenTerminal = mode == AppMode.AGENT || isCodingPrompt(effectivePrompt)
+            if (shouldAutoOpenTerminal) {
+                _uiState.update { current ->
+                    current.copy(
+                        sandbox = current.sandbox.copy(
+                            visible = true,
+                            isRunning = true,
+                            activeTab = SandboxTab.TERMINAL
+                        )
+                    )
+                }
+                appendTerminalLog(
+                    "$ mel-agent exec --model ${modelMode.wireValue} \"${effectivePrompt.take(48)}\"",
+                    TerminalLineKind.CMD
+                )
+                appendTerminalLog("→ Menyiapkan workspace dan menganalisis kebutuhan kode…", TerminalLineKind.MUTED)
             }
 
             runAiStreaming(
@@ -472,7 +552,8 @@ class MelViewModel(
                 priorHistory = priorHistory,
                 userPrompt = effectivePrompt,
                 attachments = pendingAttachments,
-                assistantSeq = seqUser + 1L
+                assistantSeq = seqUser + 1L,
+                isCodingTask = shouldAutoOpenTerminal
             )
         }
     }
@@ -535,7 +616,8 @@ class MelViewModel(
         priorHistory: List<ChatMessageDoc>,
         userPrompt: String,
         attachments: List<PendingAttachment>,
-        assistantSeq: Long
+        assistantSeq: Long,
+        isCodingTask: Boolean = mode == AppMode.AGENT || isCodingPrompt(userPrompt)
     ) {
         val useCot = modelMode == MelModelMode.MEL_4_QUANTUM || mode == AppMode.AGENT
         val steps = if (useCot) buildReasoningSteps(userPrompt, mode) else emptyList()
@@ -639,17 +721,38 @@ class MelViewModel(
                 modelMode = modelMode
             )
 
-            if (mode == AppMode.AGENT) {
-                appendTerminalLog("✓ Tugas selesai di mel-sandbox-01", TerminalLineKind.OK)
-                extractFirstHtmlBlock(reply)?.let { html ->
+            if (isCodingTask) {
+                val extracted = extractFirstCodeBlock(reply)
+                if (extracted != null) {
+                    val (lang, code) = extracted
+                    val fileName = fileNameForLanguage(lang)
+                    val lines = code.lines().size
+                    val bytes = code.toByteArray(Charsets.UTF_8).size
+                    appendTerminalLog("$ mel-agent write $fileName ($lines baris, $bytes byte)", TerminalLineKind.CMD)
+                    if (lang == "html") {
+                        val hasStyle = code.contains("<style", ignoreCase = true)
+                        val hasScript = code.contains("<script", ignoreCase = true)
+                        appendTerminalLog(
+                            "✓ Verifikasi markup selesai (CSS: ${if (hasStyle) "aktif" else "inline"}, JS: ${if (hasScript) "aktif" else "tidak ada"})",
+                            TerminalLineKind.OK
+                        )
+                    } else {
+                        appendTerminalLog("✓ File $fileName disimpan ke workspace", TerminalLineKind.OK)
+                    }
                     _uiState.update { state ->
                         state.copy(
                             sandbox = state.sandbox.copy(
-                                language = "html",
-                                fileName = "index.html",
-                                code = html
+                                isRunning = false,
+                                language = lang,
+                                fileName = fileName,
+                                code = code
                             )
                         )
+                    }
+                } else {
+                    appendTerminalLog("✓ Eksekusi selesai dalam $durationText", TerminalLineKind.OK)
+                    _uiState.update { state ->
+                        state.copy(sandbox = state.sandbox.copy(isRunning = false))
                     }
                 }
             }
@@ -663,10 +766,12 @@ class MelViewModel(
         } catch (e: TimeoutCancellationException) {
             cotTimerJob?.cancel()
             Log.e(VM_TAG, "AI generation timed out", e)
+            if (isCodingTask) appendTerminalLog("× Eksekusi melebihi batas waktu", TerminalLineKind.MUTED)
             _uiState.update {
                 it.copy(
                     streamState = StreamState.Idle,
                     blobMood = BlobMood.IDLE,
+                    sandbox = it.sandbox.copy(isRunning = false),
                     errorBanner = "Permintaan melebihi batas waktu. Silakan coba kembali."
                 )
             }
@@ -688,20 +793,24 @@ class MelViewModel(
                     )
                 }
             }
+            if (isCodingTask) appendTerminalLog("• Proses dihentikan oleh pengguna", TerminalLineKind.MUTED)
             _uiState.update {
                 it.copy(
                     streamState = StreamState.Idle,
-                    blobMood = BlobMood.IDLE
+                    blobMood = BlobMood.IDLE,
+                    sandbox = it.sandbox.copy(isRunning = false)
                 )
             }
             throw e
         } catch (e: Exception) {
             cotTimerJob?.cancel()
             Log.e(VM_TAG, "AI generation failed", e)
+            if (isCodingTask) appendTerminalLog("× Gagal: ${e.localizedMessage ?: "error runtime"}", TerminalLineKind.MUTED)
             _uiState.update {
                 it.copy(
                     streamState = StreamState.Idle,
                     blobMood = BlobMood.IDLE,
+                    sandbox = it.sandbox.copy(isRunning = false),
                     errorBanner = e.localizedMessage ?: "Gagal menghubungi layanan AI."
                 )
             }
@@ -741,15 +850,10 @@ class MelViewModel(
 
     fun openCodeInSandbox(language: String, code: String) {
         val cleanLang = language.lowercase().ifBlank { "html" }
-        val fileName = when {
-            cleanLang == "html" -> "index.html"
-            cleanLang == "tsx" || cleanLang == "react" -> "App.tsx"
-            cleanLang == "kotlin" || cleanLang == "kt" -> "Main.kt"
-            cleanLang == "python" || cleanLang == "py" -> "main.py"
-            else -> "snippet.$cleanLang"
-        }
-        appendTerminalLog("$ preview --file $fileName", TerminalLineKind.CMD)
-        appendTerminalLog("✓ Output diperbarui di tab Pratinjau", TerminalLineKind.OK)
+        val fileName = fileNameForLanguage(cleanLang)
+        val lines = code.lines().size
+        appendTerminalLog("$ mel-runtime run $fileName ($lines baris)", TerminalLineKind.CMD)
+        appendTerminalLog("✓ Pratinjau diperbarui dan konsol terhubung", TerminalLineKind.OK)
         _uiState.update { state ->
             state.copy(
                 sandbox = state.sandbox.copy(
@@ -763,18 +867,52 @@ class MelViewModel(
         }
     }
 
+    fun logConsoleMessage(level: String, message: String) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return
+        val kind = when (level.uppercase()) {
+            "ERROR", "WARNING" -> TerminalLineKind.MUTED
+            else -> TerminalLineKind.NORMAL
+        }
+        appendTerminalLog("[console.${level.lowercase()}] $trimmed", kind)
+    }
+
     fun runSandboxCommand(rawCmd: String) {
         val cmd = rawCmd.trim()
         if (cmd.isEmpty()) return
         appendTerminalLog("$ $cmd", TerminalLineKind.CMD)
+        val sandbox = _uiState.value.sandbox
         when (cmd.lowercase()) {
-            "help" -> appendTerminalLog("Perintah: help, ls, status, whoami, date, clear", TerminalLineKind.MUTED)
-            "ls" -> appendTerminalLog("index.html   App.tsx   mel-runtime.json   README.md", TerminalLineKind.NORMAL)
+            "help" -> appendTerminalLog(
+                "Perintah: help, ls, status, inspect, preview, whoami, date, clear",
+                TerminalLineKind.MUTED
+            )
+            "ls" -> appendTerminalLog(
+                "${sandbox.fileName}   mel-runtime.json   README.md",
+                TerminalLineKind.NORMAL
+            )
             "status" -> appendTerminalLog(
-                "VM: mel-sandbox-01 (online simulasi) · Model: ${_uiState.value.modelMode.displayName}",
+                "Workspace: mel-runtime (aktif) · Model: ${_uiState.value.modelMode.displayName} · File: ${sandbox.fileName}",
                 TerminalLineKind.OK
             )
-            "whoami" -> appendTerminalLog("$userDisplayName <$userEmail>", TerminalLineKind.NORMAL)
+            "inspect" -> {
+                val lines = sandbox.code.lines().size
+                val bytes = sandbox.code.toByteArray(Charsets.UTF_8).size
+                appendTerminalLog(
+                    "File: ${sandbox.fileName} · Bahasa: ${sandbox.language} · $lines baris · $bytes byte",
+                    TerminalLineKind.OK
+                )
+            }
+            "preview" -> {
+                appendTerminalLog("→ Membuka tab Pratinjau untuk ${sandbox.fileName}", TerminalLineKind.OK)
+                selectSandboxTab(SandboxTab.PREVIEW)
+            }
+            "whoami" -> {
+                val handle = userProfile.value?.username?.ifBlank {
+                    defaultUsernameFrom(userDisplayName, userEmail)
+                } ?: defaultUsernameFrom(userDisplayName, userEmail)
+                appendTerminalLog("${userProfile.value?.displayName ?: userDisplayName} (@$handle)", TerminalLineKind.NORMAL)
+            }
             "date" -> appendTerminalLog(
                 SimpleDateFormat("EEE dd MMM yyyy HH:mm:ss", Locale.forLanguageTag("id-ID")).format(Date()),
                 TerminalLineKind.NORMAL
@@ -783,7 +921,7 @@ class MelViewModel(
                 state.copy(sandbox = state.sandbox.copy(terminalLogs = emptyList()))
             }
             else -> appendTerminalLog(
-                "Perintah \"$cmd\" tidak dikenal di mode simulasi. Ketik \"help\".",
+                "Perintah \"$cmd\" tidak dikenali. Ketik \"help\" untuk daftar perintah.",
                 TerminalLineKind.MUTED
             )
         }
@@ -792,7 +930,7 @@ class MelViewModel(
     private fun appendTerminalLog(text: String, kind: TerminalLineKind) {
         _uiState.update { state ->
             val current = state.sandbox.terminalLogs.ifEmpty { defaultTerminalLogs() }
-            state.copy(sandbox = state.sandbox.copy(terminalLogs = (current + TerminalEntry(text, kind)).takeLast(80)))
+            state.copy(sandbox = state.sandbox.copy(terminalLogs = (current + TerminalEntry(text, kind)).takeLast(100)))
         }
     }
 
@@ -802,7 +940,7 @@ class MelViewModel(
             mode == AppMode.AGENT -> listOf(
                 "Menganalisis spesifikasi tugas untuk Mel Agent",
                 "Merancang struktur komponen dan interaksi UI",
-                "Menyiapkan kode utuh siap pratinjau di Mel Sandbox"
+                "Menyiapkan kode utuh dan menjalankan di Mel Runtime"
             )
             q.contains("kode") || q.contains("kotlin") || q.contains("html") || q.contains("bug") -> listOf(
                 "Membaca konteks pertanyaan dan detail teknis",
@@ -822,9 +960,41 @@ class MelViewModel(
         }
     }
 
-    private fun extractFirstHtmlBlock(markdown: String): String? {
-        val regex = Regex("```html\\s*\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
-        return regex.find(markdown)?.groupValues?.getOrNull(1)?.trim()
+    private fun isCodingPrompt(prompt: String): Boolean {
+        val q = prompt.lowercase()
+        val keywords = listOf(
+            "html", "css", "javascript", "js ", "python", "kotlin", "react", "tsx",
+            "kode", "coding", "code", "script", "program", "aplikasi", "landing page",
+            "kalkulator", "kuis", "game ", "terminal", "debug", "bug ", "fungsi ", "api ",
+            "sql", "json", "website", "web app"
+        )
+        return keywords.any { q.contains(it) }
+    }
+
+    private fun fileNameForLanguage(lang: String): String = when (lang.lowercase()) {
+        "html", "htm" -> "index.html"
+        "tsx", "jsx", "react" -> "App.tsx"
+        "kotlin", "kt" -> "Main.kt"
+        "python", "py" -> "main.py"
+        "javascript", "js" -> "script.js"
+        "typescript", "ts" -> "main.ts"
+        "css" -> "styles.css"
+        "json" -> "data.json"
+        "sql" -> "query.sql"
+        else -> "snippet.${lang.lowercase().ifBlank { "txt" }}"
+    }
+
+    private fun extractFirstCodeBlock(markdown: String): Pair<String, String>? {
+        val htmlRegex = Regex("```html\\s*\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
+        htmlRegex.find(markdown)?.groupValues?.getOrNull(1)?.trim()?.let {
+            return "html" to it
+        }
+        val anyRegex = Regex("```([a-zA-Z0-9_+#-]*)\\s*\\n([\\s\\S]*?)```")
+        val match = anyRegex.find(markdown) ?: return null
+        val lang = match.groupValues.getOrNull(1)?.trim()?.lowercase().orEmpty().ifBlank { "txt" }
+        val code = match.groupValues.getOrNull(2)?.trim().orEmpty()
+        if (code.isBlank()) return null
+        return lang to code
     }
 
     override fun onCleared() {

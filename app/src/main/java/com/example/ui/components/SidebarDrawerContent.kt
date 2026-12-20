@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -51,7 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +69,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BlobMood
 import com.example.data.ConversationDoc
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MelCyan
+import com.example.ui.theme.MelPink
 import com.example.ui.theme.MelTheme
+import com.example.ui.theme.MelViolet
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import java.text.NumberFormat
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun SidebarDrawerContent(
@@ -73,6 +88,10 @@ fun SidebarDrawerContent(
     isDarkMode: Boolean,
     isAgentMode: Boolean,
     showCloseButton: Boolean,
+    userDisplayName: String,
+    userUsername: String,
+    userCredits: Long,
+    userAvatarBitmap: Bitmap?,
     onSearchQueryChange: (String) -> Unit,
     onNewChat: () -> Unit,
     onSelectConversation: (String) -> Unit,
@@ -80,6 +99,7 @@ fun SidebarDrawerContent(
     onTogglePinConversation: (String, Boolean) -> Unit,
     onDeleteConversation: (String) -> Unit,
     onToggleTheme: () -> Unit,
+    onOpenProfile: () -> Unit,
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -118,6 +138,7 @@ fun SidebarDrawerContent(
             .background(colors.glassSidebar)
             .border(1.dp, colors.borderHairline, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
             .windowInsetsPadding(WindowInsets.statusBars)
+            .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         // Brand Header
@@ -335,13 +356,13 @@ fun SidebarDrawerContent(
         Surface(
             onClick = onToggleTheme,
             shape = RoundedCornerShape(12.dp),
-            color = androidx.compose.ui.graphics.Color.Transparent,
+            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("theme_toggle_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -357,6 +378,97 @@ fun SidebarDrawerContent(
                     color = colors.textSecondary,
                     fontFamily = PlusJakartaSansFontFamily
                 )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Sidebar Bottom Profile Card
+        val formattedCredits = remember(userCredits) {
+            NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")).format(userCredits)
+        }
+        val cleanHandle = userUsername.trim().removePrefix("@").ifBlank { "meluser" }
+        Surface(
+            onClick = onOpenProfile,
+            shape = RoundedCornerShape(16.dp),
+            color = colors.bgHover,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+                .testTag("sidebar_profile_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Brush.sweepGradient(listOf(MelCyan, MelViolet, MelPink, MelCyan)))
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color(0xFF191F2E)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (userAvatarBitmap != null) {
+                            Image(
+                                bitmap = userAvatarBitmap.asImageBitmap(),
+                                contentDescription = "Foto profil",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = initialsOf(userDisplayName),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = PlusJakartaSansFontFamily
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = userDisplayName.ifBlank { "Pengguna Mel" },
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "@$cleanHandle",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MelCoinIcon(size = 16.dp)
+                    Text(
+                        text = formattedCredits,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textSecondary
+                    )
+                }
             }
         }
     }

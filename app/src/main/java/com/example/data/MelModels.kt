@@ -68,6 +68,7 @@ enum class BlobMood {
 }
 
 const val MAX_MEL_CREDITS = 5000L
+const val CREDIT_RESET_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
 @Keep
 @IgnoreExtraProperties
@@ -75,13 +76,25 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "Pengguna",
+    val username: String = "",
+    val bio: String = "",
     val email: String = "",
     val credits: Long = MAX_MEL_CREDITS,
+    val lastCreditResetAt: Long = 0L,
     val preferredModel: String = MelModelMode.MEL_4_QUANTUM.wireValue,
     val darkMode: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun defaultUsernameFrom(displayName: String, email: String): String {
+    val seed = email.substringBefore('@').ifBlank { displayName }
+    val sanitized = seed.lowercase()
+        .replace(Regex("[^a-z0-9._]"), "")
+        .trim('.', '_')
+        .take(24)
+    return sanitized.ifBlank { "meluser" }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -148,6 +161,7 @@ enum class TerminalLineKind {
 
 data class SandboxState(
     val visible: Boolean = false,
+    val isRunning: Boolean = false,
     val activeTab: SandboxTab = SandboxTab.PREVIEW,
     val language: String = "html",
     val fileName: String = "index.html",
@@ -156,10 +170,10 @@ data class SandboxState(
 )
 
 fun defaultTerminalLogs(): List<TerminalEntry> = listOf(
-    TerminalEntry("Mel Cloud Sandbox v1.4 (Simulasi VM)", TerminalLineKind.MUTED),
-    TerminalEntry("$ mel-runner --sandbox mel-sandbox-01", TerminalLineKind.CMD),
-    TerminalEntry("✓ Environment siap dalam 142ms (RAM 256MB simulasi)", TerminalLineKind.OK),
-    TerminalEntry("Ketik \"help\" untuk daftar perintah.", TerminalLineKind.MUTED)
+    TerminalEntry("Mel Runtime Terminal v2.0", TerminalLineKind.MUTED),
+    TerminalEntry("$ mel-runtime --attach workspace", TerminalLineKind.CMD),
+    TerminalEntry("✓ Engine HTML/CSS/JS & konsol aktif siap dijalankan", TerminalLineKind.OK),
+    TerminalEntry("Ketik \"help\" untuk melihat perintah yang tersedia.", TerminalLineKind.MUTED)
 )
 
 const val DEFAULT_SANDBOX_HTML = """<!DOCTYPE html>
@@ -179,9 +193,9 @@ const val DEFAULT_SANDBOX_HTML = """<!DOCTYPE html>
 <body>
   <div class="card">
     <div class="dot"></div>
-    <h3>Mel Sandbox Ready</h3>
-    <p>Pratinjau langsung HTML, CSS, dan JavaScript berjalan aman di ruang simulasi lokal.</p>
-    <button onclick="this.textContent='Aktif ✓ (' + new Date().toLocaleTimeString('id-ID') + ')'">Uji Interaksi</button>
+    <h3>Mel Workspace Ready</h3>
+    <p>Pratinjau langsung HTML, CSS, dan JavaScript berjalan dengan output konsol real-time di Terminal.</p>
+    <button onclick="console.log('Interaksi dijalankan pada ' + new Date().toLocaleTimeString('id-ID')); this.textContent='Aktif ✓ (' + new Date().toLocaleTimeString('id-ID') + ')'">Uji Interaksi</button>
   </div>
 </body>
 </html>"""

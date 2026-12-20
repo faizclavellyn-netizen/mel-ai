@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,6 +82,7 @@ fun SandboxBottomSheet(
     state: SandboxState,
     onSelectTab: (SandboxTab) -> Unit,
     onRunCommand: (String) -> Unit,
+    onConsoleMessage: (String, String) -> Unit,
     onCopyCode: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -98,7 +102,7 @@ fun SandboxBottomSheet(
                 .height(540.dp)
                 .navigationBarsPadding()
         ) {
-            // Header
+            // Header (clean production terminal header, no generic green dot or Simulasi badge)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -110,33 +114,43 @@ fun SandboxBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(colors.ok)
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "mel-sandbox-01",
+                        text = "mel-runtime",
                         style = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary
                         )
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = colors.bgHover,
-                        modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(999.dp))
-                    ) {
-                        Text(
-                            text = "Simulasi",
-                            fontSize = 10.5.sp,
-                            color = colors.textMuted,
-                            fontFamily = PlusJakartaSansFontFamily,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
+                    if (state.isRunning) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.bgHover)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 1.5.dp,
+                                color = colors.textPrimary,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = "Menjalankan",
+                                fontSize = 10.5.sp,
+                                color = colors.textSecondary,
+                                fontFamily = PlusJakartaSansFontFamily
+                            )
+                        }
                     }
                 }
                 IconButton(
@@ -145,7 +159,7 @@ fun SandboxBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Tutup Mel Sandbox",
+                        contentDescription = "Tutup Terminal",
                         tint = colors.textSecondary
                     )
                 }
@@ -188,7 +202,11 @@ fun SandboxBottomSheet(
                     val htmlDoc = remember(state.code, state.language) {
                         buildSandboxPreviewHtml(state.code, state.language)
                     }
-                    SandboxWebPreview(html = htmlDoc, modifier = Modifier.weight(1f).fillMaxWidth())
+                    SandboxWebPreview(
+                        html = htmlDoc,
+                        onConsoleMessage = onConsoleMessage,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
                 }
                 SandboxTab.CODE -> {
                     Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -291,6 +309,7 @@ private fun SandboxTabChip(
 @Composable
 private fun SandboxWebPreview(
     html: String,
+    onConsoleMessage: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     AndroidView(
@@ -301,11 +320,26 @@ private fun SandboxWebPreview(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.domStorageEnabled = false
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                        if (consoleMessage != null) {
+                            onConsoleMessage(
+                                consoleMessage.messageLevel().name,
+                                consoleMessage.message()
+                            )
+                        }
+                        return true
+                    }
+                }
+                tag = html
                 loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
-            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+            if (webView.tag != html) {
+                webView.tag = html
+                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+            }
         }
     )
 }
@@ -385,7 +419,7 @@ private fun SandboxTerminalPane(
                 decorationBox = { inner ->
                     if (input.isEmpty()) {
                         Text(
-                            text = "ketik help, ls, status, clear…",
+                            text = "ketik help, ls, status, inspect, clear…",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.5.sp,
                             color = TerminalMuted

@@ -80,11 +80,15 @@ class MelFirestoreRepository(
             if (!snap.exists()) {
                 val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
                 val safeEmail = email.trim().take(160)
+                val safeUsername = defaultUsernameFrom(safeName, safeEmail)
                 val payload = buildMap<String, Any> {
                     put("userId", uid)
                     put("displayName", safeName)
+                    put("username", safeUsername)
+                    put("bio", "")
                     if (safeEmail.isNotEmpty()) put("email", safeEmail)
                     put("credits", MAX_MEL_CREDITS)
+                    put("lastCreditResetAt", System.currentTimeMillis())
                     put("preferredModel", MelModelMode.MEL_4_QUANTUM.wireValue)
                     put("darkMode", false)
                     put("createdAt", FieldValue.serverTimestamp())
@@ -101,6 +105,39 @@ class MelFirestoreRepository(
         }
     }
 
+    suspend fun updateProfileDetails(
+        userId: String,
+        displayName: String,
+        username: String,
+        bio: String
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+            val safeUsername = username.trim().lowercase()
+                .removePrefix("@")
+                .replace(Regex("[^a-z0-9._]"), "")
+                .take(32)
+            val safeBio = bio.trim().take(200)
+            userDoc(uid).update(
+                mapOf(
+                    "displayName" to safeName,
+                    "username" to safeUsername,
+                    "bio" to safeBio,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateCredits(userId: String, newCredits: Long): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -110,6 +147,32 @@ class MelFirestoreRepository(
             userDoc(uid).update(
                 mapOf(
                     "credits" to clamped,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCreditsWithResetTime(
+        userId: String,
+        newCredits: Long,
+        resetTimestampMs: Long
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val clamped = newCredits.coerceIn(0L, 100000L)
+            userDoc(uid).update(
+                mapOf(
+                    "credits" to clamped,
+                    "lastCreditResetAt" to resetTimestampMs.coerceAtLeast(0L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

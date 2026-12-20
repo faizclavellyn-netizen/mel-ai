@@ -27,6 +27,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +91,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -110,7 +113,9 @@ import com.example.data.DEFAULT_STARTERS_AGENT
 import com.example.data.DEFAULT_STARTERS_CHAT
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.PendingAttachment
+import com.example.data.ProfileMediaStore
 import com.example.data.StarterPrompt
+import com.example.data.defaultUsernameFrom
 import com.example.ui.MelViewModel
 import com.example.ui.StreamState
 import com.example.ui.components.ChainOfThoughtTimeline
@@ -151,6 +156,51 @@ fun MelChatScreen(
     val isAgent = uiState.appMode == AppMode.AGENT
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showProfileSheet by remember { mutableStateOf(false) }
+
+    // Locally persisted custom profile avatar & banner bitmaps (zero-permission Photo Picker)
+    var avatarBitmap by remember(viewModel.currentUserId) {
+        mutableStateOf(ProfileMediaStore.loadAvatar(context, viewModel.currentUserId))
+    }
+    var bannerBitmap by remember(viewModel.currentUserId) {
+        mutableStateOf(ProfileMediaStore.loadBanner(context, viewModel.currentUserId))
+    }
+    val profileAvatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = ProfileMediaStore.saveAvatar(context, viewModel.currentUserId, uri)
+                if (saved != null) {
+                    avatarBitmap = saved
+                    viewModel.showToast("Foto profil diperbarui")
+                } else {
+                    viewModel.showToast("Gagal memuat foto profil")
+                }
+            }
+        }
+    }
+    val profileBannerPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = ProfileMediaStore.saveBanner(context, viewModel.currentUserId, uri)
+                if (saved != null) {
+                    bannerBitmap = saved
+                    viewModel.showToast("Banner profil diperbarui")
+                } else {
+                    viewModel.showToast("Gagal memuat banner profil")
+                }
+            }
+        }
+    }
+
+    val effectiveDisplayName = profile?.displayName?.ifBlank { viewModel.userDisplayName } ?: viewModel.userDisplayName
+    val effectiveEmail = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail
+    val effectiveUsername = profile?.username?.ifBlank { defaultUsernameFrom(effectiveDisplayName, effectiveEmail) }
+        ?: defaultUsernameFrom(effectiveDisplayName, effectiveEmail)
+    val effectiveBio = profile?.bio.orEmpty()
+    val effectiveCredits = profile?.credits ?: MAX_MEL_CREDITS
 
     // Text-to-Speech (id-ID)
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -344,7 +394,7 @@ fun MelChatScreen(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AnimatedVisibility(
-                                visible = isAgent,
+                                visible = isAgent || uiState.sandbox.terminalLogs.size > 4,
                                 enter = fadeIn() + scaleIn(),
                                 exit = fadeOut() + scaleOut()
                             ) {
@@ -354,7 +404,7 @@ fun MelChatScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Terminal,
-                                        contentDescription = "Buka Mel Sandbox",
+                                        contentDescription = "Buka atau tutup Terminal",
                                         tint = colors.textPrimary
                                     )
                                 }
@@ -391,13 +441,22 @@ fun MelChatScreen(
                                             .background(Color(0xFF191F2E)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = initialsOf(profile?.displayName ?: viewModel.userDisplayName),
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = PlusJakartaSansFontFamily
-                                        )
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap!!.asImageBitmap(),
+                                                contentDescription = "Profil pengguna",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = initialsOf(effectiveDisplayName),
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = PlusJakartaSansFontFamily
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -511,6 +570,7 @@ fun MelChatScreen(
                         attachments = uiState.attachments,
                         isGenerating = uiState.streamState !is StreamState.Idle,
                         isRecordingVoice = uiState.isRecordingVoice,
+                        showModeSwitcher = showEmptyHero,
                         onInputChange = { viewModel.onInputChange(it) },
                         onModeChange = { viewModel.setAppMode(it) },
                         onModelChange = { viewModel.setModelMode(it) },
@@ -561,6 +621,10 @@ fun MelChatScreen(
                     isDarkMode = colors.isDark,
                     isAgentMode = isAgent,
                     showCloseButton = false,
+                    userDisplayName = effectiveDisplayName,
+                    userUsername = effectiveUsername,
+                    userCredits = effectiveCredits,
+                    userAvatarBitmap = avatarBitmap,
                     onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
                     onNewChat = { viewModel.startNewChat() },
                     onSelectConversation = { viewModel.selectConversation(it) },
@@ -568,6 +632,7 @@ fun MelChatScreen(
                     onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
                     onDeleteConversation = { viewModel.deleteConversation(it) },
                     onToggleTheme = { viewModel.toggleTheme() },
+                    onOpenProfile = { showProfileSheet = true },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -586,6 +651,10 @@ fun MelChatScreen(
                         isDarkMode = colors.isDark,
                         isAgentMode = isAgent,
                         showCloseButton = true,
+                        userDisplayName = effectiveDisplayName,
+                        userUsername = effectiveUsername,
+                        userCredits = effectiveCredits,
+                        userAvatarBitmap = avatarBitmap,
                         onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
                         onNewChat = {
                             viewModel.startNewChat()
@@ -599,6 +668,10 @@ fun MelChatScreen(
                         onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
                         onDeleteConversation = { viewModel.deleteConversation(it) },
                         onToggleTheme = { viewModel.toggleTheme() },
+                        onOpenProfile = {
+                            scope.launch { drawerState.close() }
+                            showProfileSheet = true
+                        },
                         onCloseDrawer = { scope.launch { drawerState.close() } }
                     )
                 }
@@ -613,11 +686,34 @@ fun MelChatScreen(
 
     if (showProfileSheet) {
         ProfileSheet(
-            displayName = profile?.displayName ?: viewModel.userDisplayName,
-            email = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail,
-            credits = profile?.credits ?: MAX_MEL_CREDITS,
+            displayName = effectiveDisplayName,
+            username = effectiveUsername,
+            bio = effectiveBio,
+            email = effectiveEmail,
+            credits = effectiveCredits,
             currentModel = uiState.modelMode,
-            onResetCredits = { viewModel.resetCredits() },
+            avatarBitmap = avatarBitmap,
+            bannerBitmap = bannerBitmap,
+            onPickAvatar = {
+                profileAvatarPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onPickBanner = {
+                profileBannerPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onRemoveBanner = {
+                scope.launch {
+                    ProfileMediaStore.clearBanner(context, viewModel.currentUserId)
+                    bannerBitmap = null
+                    viewModel.showToast("Banner profil dihapus")
+                }
+            },
+            onSaveProfile = { newName, newUsername, newBio ->
+                viewModel.updateProfileDetails(newName, newUsername, newBio)
+            },
             onSignOut = {
                 showProfileSheet = false
                 viewModel.stopGeneration()
@@ -632,6 +728,7 @@ fun MelChatScreen(
             state = uiState.sandbox,
             onSelectTab = { viewModel.selectSandboxTab(it) },
             onRunCommand = { viewModel.runSandboxCommand(it) },
+            onConsoleMessage = { level, msg -> viewModel.logConsoleMessage(level, msg) },
             onCopyCode = { copyToClipboard(uiState.sandbox.code, "Kode workspace disalin") },
             onDismiss = { viewModel.closeSandbox() }
         )
