@@ -69,6 +69,23 @@ enum class BlobMood {
 
 const val MAX_MEL_CREDITS = 5000L
 const val CREDIT_RESET_INTERVAL_MS = 24L * 60L * 60L * 1000L
+const val DEV_ACCOUNT_EMAIL = "hezelltech@gmail.com"
+
+val RESERVED_USERNAMES = setOf(
+    "mel", "melai", "admin", "dev", "official", "support",
+    "hezelltech", "hezell", "system", "root"
+)
+
+fun isDevAccountEmail(email: String?, isVerified: Boolean): Boolean =
+    isVerified && email?.trim()?.equals(DEV_ACCOUNT_EMAIL, ignoreCase = true) == true
+
+fun normalizeUsername(raw: String): String =
+    raw.trim()
+        .lowercase()
+        .removePrefix("@")
+        .replace(Regex("[^a-z0-9._]"), "")
+        .trim('.', '_')
+        .take(32)
 
 @Keep
 @IgnoreExtraProperties
@@ -111,11 +128,8 @@ fun formatBirthDate(day: Int, month: Int, year: Int): String {
 
 fun defaultUsernameFrom(displayName: String, email: String): String {
     val seed = email.substringBefore('@').ifBlank { displayName }
-    val sanitized = seed.lowercase()
-        .replace(Regex("[^a-z0-9._]"), "")
-        .trim('.', '_')
-        .take(24)
-    return sanitized.ifBlank { "meluser" }
+    val sanitized = normalizeUsername(seed).take(24)
+    return if (sanitized.length >= 3) sanitized else "meluser"
 }
 
 @Keep

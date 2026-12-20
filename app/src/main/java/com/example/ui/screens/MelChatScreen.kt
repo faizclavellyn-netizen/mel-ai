@@ -73,6 +73,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -110,6 +111,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.signOutUser
 import com.example.data.AppMode
+import com.example.data.BannerMedia
 import com.example.data.BlobMood
 import com.example.data.ChatMessageDoc
 import com.example.data.DEFAULT_STARTERS_AGENT
@@ -129,10 +131,10 @@ import com.example.ui.components.MelBlobCanvas
 import com.example.ui.components.MelIcons
 import com.example.ui.components.MelMiniBlobAvatar
 import com.example.ui.components.OnboardingConsentDialog
+import com.example.ui.components.ProfileAvatarRing
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
 import com.example.ui.components.SidebarDrawerContent
-import com.example.ui.components.initialsOf
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -162,12 +164,12 @@ fun MelChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showProfileSheet by remember { mutableStateOf(false) }
 
-    // Locally persisted custom profile avatar & banner bitmaps (zero-permission Photo Picker)
+    // Locally persisted custom profile avatar & banner (image or video, zero-permission Photo Picker)
     var avatarBitmap by remember(viewModel.currentUserId) {
         mutableStateOf(ProfileMediaStore.loadAvatar(context, viewModel.currentUserId))
     }
-    var bannerBitmap by remember(viewModel.currentUserId) {
-        mutableStateOf(ProfileMediaStore.loadBanner(context, viewModel.currentUserId))
+    var bannerMedia by remember(viewModel.currentUserId) {
+        mutableStateOf(ProfileMediaStore.loadBannerMedia(context, viewModel.currentUserId))
     }
     val profileAvatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -189,16 +191,19 @@ fun MelChatScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val saved = ProfileMediaStore.saveBanner(context, viewModel.currentUserId, uri)
-                if (saved != null) {
-                    bannerBitmap = saved
-                    viewModel.showToast("Banner profil diperbarui")
-                } else {
-                    viewModel.showToast("Gagal memuat banner profil")
-                }
+                ProfileMediaStore.saveBannerMedia(context, viewModel.currentUserId, uri)
+                    .onSuccess { media ->
+                        bannerMedia = media
+                        val label = if (media is BannerMedia.Video) "Banner video diperbarui" else "Banner foto diperbarui"
+                        viewModel.showToast(label)
+                    }
+                    .onFailure { err ->
+                        viewModel.showToast(err.message ?: "Gagal memuat banner profil")
+                    }
             }
         }
     }
+    val isDevAccount = viewModel.isDevAccount
 
     val effectiveDisplayName = profile?.displayName?.ifBlank { viewModel.userDisplayName } ?: viewModel.userDisplayName
     val effectiveEmail = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail
@@ -466,39 +471,15 @@ fun MelChatScreen(
                                 onClick = { showProfileSheet = true },
                                 modifier = Modifier.testTag("profile_button")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.sweepGradient(listOf(MelCyan, MelViolet, MelPink, MelCyan)))
-                                        .padding(2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF191F2E)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (avatarBitmap != null) {
-                                            Image(
-                                                bitmap = avatarBitmap!!.asImageBitmap(),
-                                                contentDescription = "Profil pengguna",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Text(
-                                                text = initialsOf(effectiveDisplayName),
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFamily = PlusJakartaSansFontFamily
-                                            )
-                                        }
-                                    }
-                                }
+                                ProfileAvatarRing(
+                                    displayName = effectiveDisplayName,
+                                    avatarBitmap = avatarBitmap,
+                                    isDev = isDevAccount,
+                                    size = 34.dp,
+                                    ringWidth = 2.dp,
+                                    fontSize = 11.sp,
+                                    contentDescription = "Profil pengguna"
+                                )
                             }
                         }
                     }
@@ -572,6 +553,9 @@ fun MelChatScreen(
                                     streamState = uiState.streamState,
                                     activeConvId = uiState.activeConversationId,
                                     isAgentMode = isAgent,
+                                    userDisplayName = effectiveDisplayName,
+                                    userAvatarBitmap = avatarBitmap,
+                                    isDevAccount = isDevAccount,
                                     editingMessageId = uiState.editingMessageId,
                                     expandedCotIds = uiState.expandedCotMessageIds,
                                     onCopyText = { copyToClipboard(it) },
@@ -677,6 +661,7 @@ fun MelChatScreen(
                     userDisplayName = effectiveDisplayName,
                     userUsername = effectiveUsername,
                     userCredits = effectiveCredits,
+                    isDevAccount = isDevAccount,
                     userAvatarBitmap = avatarBitmap,
                     onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
                     onNewChat = { viewModel.startNewChat() },
@@ -697,36 +682,45 @@ fun MelChatScreen(
                 drawerState = drawerState,
                 scrimColor = Color.Black.copy(alpha = 0.42f),
                 drawerContent = {
-                    SidebarDrawerContent(
-                        conversations = conversations,
-                        activeConversationId = uiState.activeConversationId,
-                        searchQuery = uiState.searchQuery,
-                        isDarkMode = colors.isDark,
-                        isAgentMode = isAgent,
-                        showCloseButton = true,
-                        userDisplayName = effectiveDisplayName,
-                        userUsername = effectiveUsername,
-                        userCredits = effectiveCredits,
-                        userAvatarBitmap = avatarBitmap,
-                        onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
-                        onNewChat = {
-                            viewModel.startNewChat()
-                            scope.launch { drawerState.close() }
-                        },
-                        onSelectConversation = { id ->
-                            viewModel.selectConversation(id)
-                            scope.launch { drawerState.close() }
-                        },
-                        onRenameConversation = { id, title -> viewModel.renameConversation(id, title) },
-                        onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
-                        onDeleteConversation = { viewModel.deleteConversation(it) },
-                        onToggleTheme = { viewModel.toggleTheme() },
-                        onOpenProfile = {
-                            scope.launch { drawerState.close() }
-                            showProfileSheet = true
-                        },
-                        onCloseDrawer = { scope.launch { drawerState.close() } }
-                    )
+                    ModalDrawerSheet(
+                        drawerContainerColor = Color.Transparent,
+                        drawerContentColor = Color.Unspecified,
+                        drawerTonalElevation = 0.dp,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        SidebarDrawerContent(
+                            conversations = conversations,
+                            activeConversationId = uiState.activeConversationId,
+                            searchQuery = uiState.searchQuery,
+                            isDarkMode = colors.isDark,
+                            isAgentMode = isAgent,
+                            showCloseButton = true,
+                            userDisplayName = effectiveDisplayName,
+                            userUsername = effectiveUsername,
+                            userCredits = effectiveCredits,
+                            isDevAccount = isDevAccount,
+                            userAvatarBitmap = avatarBitmap,
+                            onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
+                            onNewChat = {
+                                viewModel.startNewChat()
+                                scope.launch { drawerState.close() }
+                            },
+                            onSelectConversation = { id ->
+                                viewModel.selectConversation(id)
+                                scope.launch { drawerState.close() }
+                            },
+                            onRenameConversation = { id, title -> viewModel.renameConversation(id, title) },
+                            onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
+                            onDeleteConversation = { viewModel.deleteConversation(it) },
+                            onToggleTheme = { viewModel.toggleTheme() },
+                            onOpenProfile = {
+                                scope.launch { drawerState.close() }
+                                showProfileSheet = true
+                            },
+                            onCloseDrawer = { scope.launch { drawerState.close() } }
+                        )
+                    }
                 }
             ) {
                 mainWorkspace(true)
@@ -747,9 +741,10 @@ fun MelChatScreen(
             birthYear = profile?.birthYear ?: 0,
             email = effectiveEmail,
             credits = effectiveCredits,
+            isDevAccount = isDevAccount,
             currentModel = uiState.modelMode,
             avatarBitmap = avatarBitmap,
-            bannerBitmap = bannerBitmap,
+            bannerMedia = bannerMedia,
             onPickAvatar = {
                 profileAvatarPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -757,13 +752,13 @@ fun MelChatScreen(
             },
             onPickBanner = {
                 profileBannerPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 )
             },
             onRemoveBanner = {
                 scope.launch {
                     ProfileMediaStore.clearBanner(context, viewModel.currentUserId)
-                    bannerBitmap = null
+                    bannerMedia = null
                     viewModel.showToast("Banner profil dihapus")
                 }
             },
@@ -914,6 +909,9 @@ private fun ActiveChatThread(
     streamState: StreamState,
     activeConvId: String?,
     isAgentMode: Boolean,
+    userDisplayName: String,
+    userAvatarBitmap: Bitmap?,
+    isDevAccount: Boolean,
     editingMessageId: String?,
     expandedCotIds: Set<String>,
     onCopyText: (String) -> Unit,
@@ -959,6 +957,9 @@ private fun ActiveChatThread(
                     if (msg.role == "user") {
                         UserMessageItem(
                             message = msg,
+                            userDisplayName = userDisplayName,
+                            userAvatarBitmap = userAvatarBitmap,
+                            isDevAccount = isDevAccount,
                             isEditing = editingMessageId == msg.id,
                             onStartEdit = { onStartEdit(msg.id) },
                             onCancelEdit = { onStartEdit(null) },
@@ -1069,6 +1070,9 @@ private fun ActiveChatThread(
 @Composable
 private fun UserMessageItem(
     message: ChatMessageDoc,
+    userDisplayName: String,
+    userAvatarBitmap: Bitmap?,
+    isDevAccount: Boolean,
     isEditing: Boolean,
     onStartEdit: () -> Unit,
     onCancelEdit: () -> Unit,
@@ -1077,126 +1081,144 @@ private fun UserMessageItem(
     val colors = MelTheme.colors
     var editDraft by remember(message.id, isEditing) { mutableStateOf(message.text) }
 
-    Column(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.Top
     ) {
-        if (isEditing) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.glassComposer,
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .border(1.dp, colors.borderStrong, RoundedCornerShape(18.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.End
+        ) {
+            if (isEditing) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.glassComposer,
+                    modifier = Modifier
+                        .fillMaxWidth(0.95f)
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(18.dp))
                 ) {
-                    OutlinedTextField(
-                        value = editDraft,
-                        onValueChange = { editDraft = it },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(onClick = onCancelEdit) {
-                            Text("Batal")
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = { onSaveEdit(editDraft) }) {
-                            Text("Simpan & Kirim")
+                        OutlinedTextField(
+                            value = editDraft,
+                            onValueChange = { editDraft = it },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            OutlinedButton(onClick = onCancelEdit) {
+                                Text("Batal")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(onClick = { onSaveEdit(editDraft) }) {
+                                Text("Simpan & Kirim")
+                            }
                         }
                     }
                 }
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = 22.dp,
-                    topEnd = 22.dp,
-                    bottomStart = 22.dp,
-                    bottomEnd = 6.dp
-                ),
-                color = colors.glassUserBubble,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .border(
-                        1.dp,
-                        colors.borderHairline,
-                        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)
-                    )
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
-                    if (message.attachmentLabels.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            message.attachmentLabels.take(3).forEach { label ->
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colors.bgHover,
-                                    modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(
+                        topStart = 22.dp,
+                        topEnd = 6.dp,
+                        bottomStart = 22.dp,
+                        bottomEnd = 22.dp
+                    ),
+                    color = colors.glassUserBubble,
+                    modifier = Modifier
+                        .widthIn(max = 290.dp)
+                        .border(
+                            1.dp,
+                            colors.borderHairline,
+                            RoundedCornerShape(topStart = 22.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                        )
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
+                        if (message.attachmentLabels.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                message.attachmentLabels.take(3).forEach { label ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = colors.bgHover,
+                                        modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
                                     ) {
-                                        Icon(
-                                            MelIcons.FileDoc,
-                                            contentDescription = null,
-                                            tint = colors.textSecondary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.5.sp,
-                                            color = colors.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 120.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                MelIcons.FileDoc,
+                                                contentDescription = null,
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.5.sp,
+                                                color = colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 120.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                        Text(
+                            text = message.text,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            color = colors.textPrimary,
+                            fontFamily = PlusJakartaSansFontFamily
+                        )
                     }
+                }
+                Row(
+                    modifier = Modifier
+                        .padding(top = 2.dp, end = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onStartEdit)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = MelIcons.Edit,
+                        contentDescription = "Edit pesan",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = message.text,
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                        color = colors.textPrimary,
+                        text = "Edit",
+                        fontSize = 11.5.sp,
+                        color = colors.textMuted,
                         fontFamily = PlusJakartaSansFontFamily
                     )
                 }
             }
-            Row(
-                modifier = Modifier
-                    .padding(top = 2.dp, end = 2.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onStartEdit)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = MelIcons.Edit,
-                    contentDescription = "Edit pesan",
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "Edit",
-                    fontSize = 11.5.sp,
-                    color = colors.textMuted,
-                    fontFamily = PlusJakartaSansFontFamily
-                )
-            }
         }
+        Spacer(Modifier.width(9.dp))
+        ProfileAvatarRing(
+            displayName = userDisplayName,
+            avatarBitmap = userAvatarBitmap,
+            isDev = isDevAccount,
+            size = 29.dp,
+            ringWidth = 1.8.dp,
+            fontSize = 9.5.sp,
+            contentDescription = "Avatar pengguna",
+            modifier = Modifier.padding(top = 2.dp)
+        )
     }
 }
 

@@ -87,7 +87,8 @@ class MelViewModel(
     private val aiService: MelAiService,
     val currentUserId: String,
     val userDisplayName: String,
-    val userEmail: String
+    val userEmail: String,
+    val isDevAccount: Boolean = false
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MelUiState())
@@ -185,7 +186,7 @@ class MelViewModel(
     private var creditResetInFlight = false
 
     private fun maybeResetCreditsSilently(profile: UserProfile) {
-        if (creditResetInFlight) return
+        if (isDevAccount || creditResetInFlight) return
         val now = System.currentTimeMillis()
         val lastReset = profile.lastCreditResetAt.takeIf { it > 0L }
             ?: (profile.createdAt?.toDate()?.time ?: now)
@@ -338,7 +339,9 @@ class MelViewModel(
                 birthYear = birthYear
             )
                 .onSuccess { showToast("Profil berhasil disimpan") }
-                .onFailure { showToast("Gagal menyimpan perubahan profil") }
+                .onFailure { err ->
+                    showToast(err.message?.takeIf { it.isNotBlank() } ?: "Gagal menyimpan perubahan profil")
+                }
         }
     }
 
@@ -541,8 +544,8 @@ class MelViewModel(
                 return@launch
             }
 
-            // If credits are depleted, Mel AI replies briefly without mentioning any reset schedule.
-            if (currentCredits < cost) {
+            // If credits are depleted (non-dev only), Mel AI replies briefly without mentioning any reset schedule.
+            if (!isDevAccount && currentCredits < cost) {
                 val depletedReply = "Maaf, saldo kredit Mel Coin kamu saat ini sudah habis. Silakan coba lagi nanti ya."
                 repository.addMessage(
                     userId = currentUserId,
@@ -563,8 +566,10 @@ class MelViewModel(
                 return@launch
             }
 
-            // Deduct credits in background
-            repository.updateCredits(currentUserId, (currentCredits - cost).coerceAtLeast(0L))
+            // Deduct credits in background (bypassed for verified Dev account)
+            if (!isDevAccount) {
+                repository.updateCredits(currentUserId, (currentCredits - cost).coerceAtLeast(0L))
+            }
 
             val shouldAutoOpenTerminal = mode == AppMode.AGENT || isCodingPrompt(effectivePrompt)
             if (shouldAutoOpenTerminal) {

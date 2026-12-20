@@ -79,6 +79,23 @@
       },
       "required": ["userId", "displayName", "credits", "preferredModel", "darkMode", "createdAt", "updatedAt"]
     },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase @username reservation owned by a single Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID claiming this username."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when claimed."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
     "Conversation": {
       "title": "Conversation",
       "description": "Metadata for a Mel AI chat or Agent conversation thread.",
@@ -180,6 +197,10 @@
     }
   },
   "firestore": {
+    "/usernames/{username}": {
+      "schema": { "$ref": "UsernameClaim" },
+      "description": "Atomic unique handle registry preventing duplicate @usernames."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "UserProfile" },
       "description": "Private user profile, settings, and Mel Coin AI credit balance."

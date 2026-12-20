@@ -13,10 +13,20 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Local persistent store for user-selected profile avatar & banner photos
+ * Supports either an image bitmap or a local muted looping video file for profile banners.
+ */
+sealed interface BannerMedia {
+    data class Image(val bitmap: Bitmap) : BannerMedia
+    data class Video(val file: File, val version: Long = file.lastModified()) : BannerMedia
+}
+
+/**
+ * Local persistent store for user-selected profile avatar & banner (photo or video)
  * saved inside app-internal storage via zero-permission PickVisualMedia URIs.
  */
 object ProfileMediaStore {
+
+    private const val MAX_VIDEO_BYTES = 45L * 1024L * 1024L
 
     private fun safeKey(uid: String): String =
         uid.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "default" }
@@ -24,29 +34,93 @@ object ProfileMediaStore {
     private fun avatarFile(context: Context, uid: String): File =
         File(context.filesDir, "profile_avatar_${safeKey(uid)}.jpg")
 
-    private fun bannerFile(context: Context, uid: String): File =
+    private fun bannerImageFile(context: Context, uid: String): File =
         File(context.filesDir, "profile_banner_${safeKey(uid)}.jpg")
+
+    private fun bannerVideoFile(context: Context, uid: String): File =
+        File(context.filesDir, "profile_banner_video_${safeKey(uid)}.mp4")
 
     fun loadAvatar(context: Context, uid: String): Bitmap? =
         decodeFileSafe(avatarFile(context, uid))
 
-    fun loadBanner(context: Context, uid: String): Bitmap? =
-        decodeFileSafe(bannerFile(context, uid))
+    fun loadBannerMedia(context: Context, uid: String): BannerMedia? {
+        val video = bannerVideoFile(context, uid)
+        if (video.exists() && video.length() > 0L) {
+            return BannerMedia.Video(video, video.lastModified())
+        }
+        val image = decodeFileSafe(bannerImageFile(context, uid))
+        return if (image != null) BannerMedia.Image(image) else null
+    }
 
     suspend fun saveAvatar(context: Context, uid: String, uri: Uri): Bitmap? =
         withContext(Dispatchers.IO) {
             saveResizedJpeg(context, uri, avatarFile(context, uid), maxDim = 512, quality = 88)
         }
 
-    suspend fun saveBanner(context: Context, uid: String, uri: Uri): Bitmap? =
+    suspend fun saveBannerMedia(context: Context, uid: String, uri: Uri): Result<BannerMedia> =
         withContext(Dispatchers.IO) {
-            saveResizedJpeg(context, uri, bannerFile(context, uid), maxDim = 1080, quality = 84)
+            val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+            if (mime.startsWith("video/")) {
+                saveBannerVideo(context, uid, uri)
+            } else {
+                val bmp = saveResizedJpeg(context, uri, bannerImageFile(context, uid), maxDim = 1080, quality = 84)
+                if (bmp != null) {
+                    val oldVideo = bannerVideoFile(context, uid)
+                    if (oldVideo.exists()) oldVideo.delete()
+                    Result.success(BannerMedia.Image(bmp))
+                } else {
+                    Result.failure(IllegalStateException("Gagal memuat foto banner"))
+                }
+            }
         }
+
+    private fun saveBannerVideo(context: Context, uid: String, uri: Uri): Result<BannerMedia> {
+        val dest = bannerVideoFile(context, uid)
+        val temp = File(context.filesDir, "${dest.name}.tmp")
+        return try {
+            val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_VIDEO_BYTES) {
+                            throw IllegalStateException("Ukuran video maksimal 45 MB")
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                    total
+                }
+            } ?: throw IllegalStateException("Tidak dapat membaca file video")
+
+            if (copiedBytes <= 0L) {
+                throw IllegalStateException("File video kosong")
+            }
+
+            if (dest.exists()) dest.delete()
+            if (!temp.renameTo(dest)) {
+                temp.copyTo(dest, overwrite = true)
+                temp.delete()
+            }
+            val oldImg = bannerImageFile(context, uid)
+            if (oldImg.exists()) oldImg.delete()
+
+            Result.success(BannerMedia.Video(dest, System.currentTimeMillis()))
+        } catch (e: Exception) {
+            if (temp.exists()) temp.delete()
+            Result.failure(e)
+        }
+    }
 
     suspend fun clearBanner(context: Context, uid: String) =
         withContext(Dispatchers.IO) {
-            val file = bannerFile(context, uid)
-            if (file.exists()) file.delete()
+            val img = bannerImageFile(context, uid)
+            if (img.exists()) img.delete()
+            val vid = bannerVideoFile(context, uid)
+            if (vid.exists()) vid.delete()
         }
 
     suspend fun clearAvatar(context: Context, uid: String) =

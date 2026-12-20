@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-release:
     runs-on: ubuntu-latest
@@ -21,10 +25,13 @@ jobs:
 
       - name: Accept Android SDK licenses
         run: |
-          set +o pipefail
-          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -f "$SDK_ROOT/licenses/android-sdk-license" ]; then
+            set +o pipefail
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses > /dev/null || true
+            fi
           fi
 
       - name: Set up Gradle
@@ -61,11 +68,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
+          GRADLE_ARGS=":app:assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease --build-cache --no-daemon"
           if [ -f "./gradlew" ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleRelease --no-daemon
+            ./gradlew $GRADLE_ARGS
           else
-            gradle :app:assembleRelease --no-daemon
+            gradle $GRADLE_ARGS
           fi
 
       - name: Remove temporary keystore

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -80,6 +81,7 @@ fun SidebarDrawerContent(
     userDisplayName: String,
     userUsername: String,
     userCredits: Long,
+    isDevAccount: Boolean = false,
     userAvatarBitmap: Bitmap?,
     onSearchQueryChange: (String) -> Unit,
     onNewChat: () -> Unit,
@@ -120,18 +122,28 @@ fun SidebarDrawerContent(
         filtered.filter { !it.pinned && ((it.updatedAt?.toDate()?.time ?: System.currentTimeMillis()) < todayStartMs) }
     }
 
-    val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
-    Column(
+    val drawerShape = if (showCloseButton) {
+        RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+    Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(292.dp)
+            .then(
+                if (showCloseButton) Modifier.fillMaxWidth(0.84f).widthIn(max = 312.dp)
+                else Modifier.width(292.dp)
+            )
             .clip(drawerShape)
             .background(colors.glassSidebar)
-            .border(1.dp, colors.borderHairline, drawerShape)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
         // Brand Header
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -399,49 +411,34 @@ fun SidebarDrawerContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Brush.sweepGradient(listOf(MelCyan, MelViolet, MelPink, MelCyan)))
-                        .padding(2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(Color(0xFF191F2E)),
-                        contentAlignment = Alignment.Center
+                ProfileAvatarRing(
+                    displayName = userDisplayName,
+                    avatarBitmap = userAvatarBitmap,
+                    isDev = isDevAccount,
+                    size = 38.dp,
+                    ringWidth = 2.dp,
+                    fontSize = 12.sp,
+                    contentDescription = "Foto profil"
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (userAvatarBitmap != null) {
-                            Image(
-                                bitmap = userAvatarBitmap.asImageBitmap(),
-                                contentDescription = "Foto profil",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Text(
-                                text = initialsOf(userDisplayName),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = PlusJakartaSansFontFamily
-                            )
+                        Text(
+                            text = userDisplayName.ifBlank { "Pengguna Mel" },
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isDevAccount) {
+                            DevBadgePill()
                         }
                     }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = userDisplayName.ifBlank { "Pengguna Mel" },
-                        fontFamily = PlusJakartaSansFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     Text(
                         text = "@$cleanHandle",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -457,15 +454,24 @@ fun SidebarDrawerContent(
                 ) {
                     MelCoinIcon(size = 16.dp)
                     Text(
-                        text = formattedCredits,
+                        text = if (isDevAccount) "∞" else formattedCredits,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.5.sp,
+                        fontSize = if (isDevAccount) 15.sp else 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
                 }
             }
         }
+        }
+        // Subtle right-edge hairline so drawer stays flush edge-to-edge on phone height
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(colors.borderHairline)
+        )
     }
 
     val toRename = renamingConv

@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -43,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.BannerMedia
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.MelModelMode
 import com.example.data.daysInMonth
@@ -72,6 +80,7 @@ import com.example.ui.theme.MelTheme
 import com.example.ui.theme.MelViolet
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -86,9 +95,10 @@ fun ProfileSheet(
     birthYear: Int,
     email: String,
     credits: Long,
+    isDevAccount: Boolean,
     currentModel: MelModelMode,
     avatarBitmap: Bitmap?,
-    bannerBitmap: Bitmap?,
+    bannerMedia: BannerMedia?,
     onPickAvatar: () -> Unit,
     onPickBanner: () -> Unit,
     onRemoveBanner: () -> Unit,
@@ -101,7 +111,7 @@ fun ProfileSheet(
     val formattedCredits = remember(credits) {
         NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")).format(credits)
     }
-    val fillFraction = (credits.toFloat() / MAX_MEL_CREDITS.toFloat()).coerceIn(0f, 1f)
+    val fillFraction = if (isDevAccount) 1f else (credits.toFloat() / MAX_MEL_CREDITS.toFloat()).coerceIn(0f, 1f)
 
     var isEditing by remember { mutableStateOf(false) }
     var nameDraft by remember(displayName, isEditing) { mutableStateOf(displayName) }
@@ -111,7 +121,8 @@ fun ProfileSheet(
     var birthMonthDraft by remember(birthMonth, isEditing) { mutableIntStateOf(if (birthMonth in 1..12) birthMonth else 6) }
     var birthYearDraft by remember(birthYear, isEditing) { mutableIntStateOf(if (birthYear in 1900..2026) birthYear else 2002) }
 
-    val sheetBg = colors.glassMenu
+    // IMPORTANT: Fully opaque sheet background guarantees ZERO horizontal seam where the banner fades out.
+    val solidSheetBg = if (colors.isDark) Color(0xFF101116) else Color(0xFFFFFFFF)
     val shownName = displayName.ifBlank { "Pengguna Mel" }
     val shownHandle = username.trim().removePrefix("@").ifBlank { "meluser" }
     val shownBio = bio.trim()
@@ -123,76 +134,91 @@ fun ProfileSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = sheetBg,
-        scrimColor = Color.Black.copy(alpha = 0.48f),
+        containerColor = solidSheetBg,
+        tonalElevation = 0.dp,
+        scrimColor = Color.Black.copy(alpha = 0.50f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(solidSheetBg)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
         ) {
-            // Top Banner with seamless vertical gradient fade into the sheet background
+            // Top Banner (Image or Muted Looping Video) extending beneath the content header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(176.dp)
+                    .height(236.dp)
                     .clickable(onClick = onPickBanner)
                     .testTag("profile_banner_box")
             ) {
-                if (bannerBitmap != null) {
-                    Image(
-                        bitmap = bannerBitmap.asImageBitmap(),
-                        contentDescription = "Banner profil",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = if (colors.isDark) {
-                                        listOf(
-                                            MelCyan.copy(alpha = 0.34f),
-                                            MelViolet.copy(alpha = 0.30f),
-                                            MelPink.copy(alpha = 0.28f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            MelCyan.copy(alpha = 0.48f),
-                                            MelViolet.copy(alpha = 0.42f),
-                                            MelPink.copy(alpha = 0.44f)
-                                        )
-                                    }
+                when (bannerMedia) {
+                    is BannerMedia.Video -> {
+                        LoopingVideoBanner(
+                            file = bannerMedia.file,
+                            version = bannerMedia.version,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    is BannerMedia.Image -> {
+                        Image(
+                            bitmap = bannerMedia.bitmap.asImageBitmap(),
+                            contentDescription = "Banner profil",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = if (colors.isDark) {
+                                            listOf(
+                                                MelCyan.copy(alpha = 0.34f),
+                                                MelViolet.copy(alpha = 0.30f),
+                                                MelPink.copy(alpha = 0.28f)
+                                            )
+                                        } else {
+                                            listOf(
+                                                MelCyan.copy(alpha = 0.45f),
+                                                MelViolet.copy(alpha = 0.40f),
+                                                MelPink.copy(alpha = 0.42f)
+                                            )
+                                        }
+                                    )
                                 )
-                            )
-                    )
+                        )
+                    }
                 }
 
-                // Multi-stop smooth fade into sheetBg (zero sharp edge!)
+                // Ultra-smooth 9-stop eased vertical fade into 100% opaque solidSheetBg (zero sharp line!)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 0.00f to Color.Transparent,
-                                0.34f to Color.Transparent,
-                                0.56f to sheetBg.copy(alpha = 0.26f),
-                                0.72f to sheetBg.copy(alpha = 0.62f),
-                                0.87f to sheetBg.copy(alpha = 0.90f),
-                                1.00f to sheetBg
+                                0.24f to Color.Transparent,
+                                0.38f to solidSheetBg.copy(alpha = 0.08f),
+                                0.52f to solidSheetBg.copy(alpha = 0.24f),
+                                0.65f to solidSheetBg.copy(alpha = 0.48f),
+                                0.76f to solidSheetBg.copy(alpha = 0.72f),
+                                0.85f to solidSheetBg.copy(alpha = 0.90f),
+                                0.92f to solidSheetBg.copy(alpha = 0.98f),
+                                1.00f to solidSheetBg
                             )
                         )
                 )
 
-                // Subtle top scrim for icon readability
+                // Banner Top Action Buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -200,7 +226,7 @@ fun ProfileSheet(
                         onClick = onDismiss,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.32f))
+                            .background(Color.Black.copy(alpha = 0.36f))
                             .testTag("profile_close_button")
                     ) {
                         Icon(
@@ -212,12 +238,12 @@ fun ProfileSheet(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (bannerBitmap != null) {
+                        if (bannerMedia != null) {
                             IconButton(
                                 onClick = onRemoveBanner,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.32f))
+                                    .background(Color.Black.copy(alpha = 0.36f))
                                     .testTag("profile_remove_banner_button")
                             ) {
                                 Icon(
@@ -231,7 +257,7 @@ fun ProfileSheet(
                         Surface(
                             onClick = onPickBanner,
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.34f),
+                            color = Color.Black.copy(alpha = 0.38f),
                             modifier = Modifier.testTag("profile_change_banner_button")
                         ) {
                             Row(
@@ -246,7 +272,7 @@ fun ProfileSheet(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Banner",
+                                    text = "Foto / Video",
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -258,15 +284,14 @@ fun ProfileSheet(
                 }
             }
 
-            // Main Body
+            // Main Body overlapping smoothly onto the lower faded portion of the banner
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .padding(bottom = 18.dp),
+                    .padding(top = 148.dp, start = 22.dp, end = 22.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Side-by-side Profile Header: Left = Name, @username, Bio | Right = Avatar
+                // Side-by-side Profile Header: Left = Name, @username, Bio, Birthdate | Right = Avatar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -276,17 +301,26 @@ fun ProfileSheet(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            text = shownName,
-                            style = TextStyle(
-                                fontFamily = NewsreaderFontFamily,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textPrimary
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = shownName,
+                                style = TextStyle(
+                                    fontFamily = NewsreaderFontFamily,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isDevAccount) {
+                                DevBadgePill()
+                            }
+                        }
                         Text(
                             text = "@$shownHandle",
                             fontFamily = JetBrainsMonoFontFamily,
@@ -347,49 +381,23 @@ fun ProfileSheet(
                         }
                     }
 
-                    // Avatar on the RIGHT
+                    // Avatar on the RIGHT with Dev prismatic conic ring or standard white conic ring
                     Box(
                         modifier = Modifier
-                            .size(82.dp)
+                            .size(84.dp)
                             .clickable(onClick = onPickAvatar)
                             .testTag("profile_avatar_picker"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(82.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.sweepGradient(listOf(MelCyan, MelViolet, MelPink, MelCyan))
-                                )
-                                .padding(3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1A1F2E)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (avatarBitmap != null) {
-                                    Image(
-                                        bitmap = avatarBitmap.asImageBitmap(),
-                                        contentDescription = "Foto profil",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Text(
-                                        text = initialsOf(shownName),
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 24.sp,
-                                        fontFamily = PlusJakartaSansFontFamily
-                                    )
-                                }
-                            }
-                        }
+                        ProfileAvatarRing(
+                            displayName = shownName,
+                            avatarBitmap = avatarBitmap,
+                            isDev = isDevAccount,
+                            size = 84.dp,
+                            ringWidth = 3.dp,
+                            fontSize = 24.sp,
+                            contentDescription = "Foto profil"
+                        )
 
                         Box(
                             modifier = Modifier
@@ -397,7 +405,7 @@ fun ProfileSheet(
                                 .size(26.dp)
                                 .clip(CircleShape)
                                 .background(colors.accentSolid)
-                                .border(2.dp, sheetBg, CircleShape),
+                                .border(2.dp, solidSheetBg, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -410,7 +418,7 @@ fun ProfileSheet(
                     }
                 }
 
-                // Edit Profile toggle & Email caption
+                // Edit Profile & Photo actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -491,8 +499,9 @@ fun ProfileSheet(
                                         .replace(Regex("[^a-z0-9._]"), "")
                                         .take(32)
                                 },
-                                label = { Text("Username") },
+                                label = { Text("Username unik") },
                                 prefix = { Text("@") },
+                                supportingText = { Text("Minimal 3 karakter, tidak boleh sama dengan pengguna lain.") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -600,10 +609,10 @@ fun ProfileSheet(
                                 )
                             }
                             Text(
-                                text = formattedCredits,
+                                text = if (isDevAccount) "∞ Unlimited" else formattedCredits,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp,
+                                fontSize = if (isDevAccount) 14.sp else 16.sp,
                                 color = colors.textPrimary
                             )
                         }
@@ -625,7 +634,11 @@ fun ProfileSheet(
                         }
 
                         Text(
-                            text = "-${currentModel.creditCost} / chat ${currentModel.shortName}",
+                            text = if (isDevAccount) {
+                                "Akses Developer aktif · tanpa batas kredit Mel Coin"
+                            } else {
+                                "-${currentModel.creditCost} / chat ${currentModel.shortName}"
+                            },
                             fontSize = 12.sp,
                             color = colors.textMuted,
                             fontFamily = PlusJakartaSansFontFamily
@@ -691,6 +704,129 @@ fun ProfileSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * Muted looping center-cropped video banner rendered on a TextureView so Compose
+ * rounded corners and smooth gradient fades composite cleanly with zero z-order holes.
+ */
+@Composable
+private fun LoopingVideoBanner(
+    file: File,
+    version: Long,
+    modifier: Modifier = Modifier
+) {
+    val holder = remember(file.absolutePath, version) { VideoBannerPlayerHolder() }
+
+    DisposableEffect(holder) {
+        onDispose {
+            holder.release()
+        }
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            TextureView(context).apply {
+                isOpaque = false
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                        holder.attach(this@apply, surface, file, width, height)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                        holder.updateTransform(this@apply, width, height)
+                    }
+
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        holder.release()
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                }
+            }
+        },
+        update = { view ->
+            if (view.isAvailable && view.surfaceTexture != null && holder.boundVersion != version) {
+                holder.boundVersion = version
+                holder.attach(view, view.surfaceTexture!!, file, view.width, view.height)
+            }
+        },
+        onRelease = {
+            holder.release()
+        }
+    )
+}
+
+private class VideoBannerPlayerHolder {
+    private var mediaPlayer: MediaPlayer? = null
+    private var surface: Surface? = null
+    private var videoWidth = 0
+    private var videoHeight = 0
+    var boundVersion: Long = -1L
+
+    fun attach(view: TextureView, texture: SurfaceTexture, file: File, viewW: Int, viewH: Int) {
+        release()
+        if (!file.exists() || file.length() == 0L) return
+        try {
+            val s = Surface(texture)
+            surface = s
+            val mp = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setSurface(s)
+                isLooping = true
+                setVolume(0f, 0f)
+                setOnVideoSizeChangedListener { _, w, h ->
+                    this@VideoBannerPlayerHolder.videoWidth = w
+                    this@VideoBannerPlayerHolder.videoHeight = h
+                    updateTransform(view, view.width, view.height)
+                }
+                setOnPreparedListener { player ->
+                    updateTransform(view, viewW, viewH)
+                    player.start()
+                }
+                setOnErrorListener { _, _, _ -> true }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        } catch (_: Exception) {
+            release()
+        }
+    }
+
+    fun updateTransform(view: TextureView, viewW: Int, viewH: Int) {
+        if (viewW <= 0 || viewH <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+        val scaleX = viewW.toFloat() / videoWidth.toFloat()
+        val scaleY = viewH.toFloat() / videoHeight.toFloat()
+        val maxScale = maxOf(scaleX, scaleY)
+        val matrix = Matrix().apply {
+            setScale(
+                maxScale / scaleX,
+                maxScale / scaleY,
+                viewW / 2f,
+                viewH / 2f
+            )
+        }
+        view.setTransform(matrix)
+    }
+
+    fun release() {
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+        try {
+            surface?.release()
+        } catch (_: Exception) {
+        }
+        surface = null
     }
 }
 

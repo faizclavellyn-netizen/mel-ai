@@ -37,10 +37,17 @@ class MelFirestoreRepository(
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
+    private fun usernameDoc(username: String) = db.collection("usernames").document(username)
+
     private fun conversationsCol(uid: String) = userDoc(uid).collection("conversations")
 
     private fun messagesCol(uid: String, convId: String) =
         conversationsCol(uid).document(convId).collection("messages")
+
+    private fun isVerifiedDevUser(): Boolean {
+        val user = auth.currentUser ?: return false
+        return isDevAccountEmail(user.email, user.isEmailVerified)
+    }
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         require(userId.isNotBlank()) { "userId tidak boleh kosong" }
@@ -76,15 +83,63 @@ class MelFirestoreRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Akun berubah saat memuat profil." }
-            val snap = userDoc(uid).get().await()
-            if (!snap.exists()) {
-                val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
-                val safeEmail = email.trim().take(160)
-                val safeUsername = defaultUsernameFrom(safeName, safeEmail)
+            val existingSnap = userDoc(uid).get().await()
+            if (existingSnap.exists()) {
+                // Ensure existing user also holds their /usernames claim if free (backfill for older accounts).
+                val currentUsername = normalizeUsername(existingSnap.getString("username").orEmpty())
+                if (currentUsername.length >= 3 && (currentUsername !in RESERVED_USERNAMES || isVerifiedDevUser())) {
+                    try {
+                        db.runTransaction { tx ->
+                            val claimSnap = tx.get(usernameDoc(currentUsername))
+                            if (!claimSnap.exists()) {
+                                tx.set(
+                                    usernameDoc(currentUsername),
+                                    mapOf(
+                                        "userId" to uid,
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                        }.await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Non-fatal backfill conflict
+                    }
+                }
+                return Result.success(Unit)
+            }
+
+            val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+            val safeEmail = email.trim().take(160)
+            val isDev = isVerifiedDevUser()
+            val rawBase = defaultUsernameFrom(safeName, safeEmail)
+            val baseCandidate = if (rawBase in RESERVED_USERNAMES && !isDev) {
+                "user_${uid.take(6).lowercase()}"
+            } else {
+                rawBase
+            }
+            val uidSuffix = uid.takeLast(5).lowercase().replace(Regex("[^a-z0-9]"), "x")
+            val candidates = listOf(
+                baseCandidate,
+                "${baseCandidate.take(24)}_$uidSuffix",
+                "mel_$uidSuffix${System.currentTimeMillis() % 1000}"
+            )
+
+            val chosenUsername = db.runTransaction { tx ->
+                val userRef = userDoc(uid)
+                if (tx.get(userRef).exists()) return@runTransaction null
+                val picked = candidates.firstOrNull { cand ->
+                    val normalized = normalizeUsername(cand)
+                    normalized.length >= 3 &&
+                        (normalized !in RESERVED_USERNAMES || isDev) &&
+                        !tx.get(usernameDoc(normalized)).exists()
+                } ?: "u_${uid.lowercase().replace(Regex("[^a-z0-9]"), "").take(12)}"
+
                 val payload = buildMap<String, Any> {
                     put("userId", uid)
                     put("displayName", safeName)
-                    put("username", safeUsername)
+                    put("username", picked)
                     put("bio", "")
                     if (safeEmail.isNotEmpty()) put("email", safeEmail)
                     put("credits", MAX_MEL_CREDITS)
@@ -100,9 +155,21 @@ class MelFirestoreRepository(
                     put("createdAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
-                userDoc(uid).set(payload).await()
+                tx.set(
+                    usernameDoc(picked),
+                    mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(userRef, payload)
+                picked
+            }.await()
+            if (chosenUsername != null || userDoc(uid).get().await().exists()) {
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("Gagal menyiapkan profil akun."))
             }
-            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -162,36 +229,78 @@ class MelFirestoreRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId)
+            val isDev = isVerifiedDevUser()
             val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
-            val safeUsername = username.trim().lowercase()
-                .removePrefix("@")
-                .replace(Regex("[^a-z0-9._]"), "")
-                .take(32)
+            val safeUsername = normalizeUsername(username)
+            if (safeUsername.length < 3) {
+                return Result.failure(IllegalArgumentException("Username minimal 3 karakter (huruf kecil, angka, titik, atau _)."))
+            }
+            if (safeUsername in RESERVED_USERNAMES && !isDev) {
+                return Result.failure(IllegalArgumentException("Username @$safeUsername dicadangkan khusus untuk sistem."))
+            }
             val safeBio = bio.trim().take(200)
             val hasBirth = birthDay in 1..31 && birthMonth in 1..12 && birthYear in 1900..2026
-            val payload = if (hasBirth) {
-                val maxDay = daysInMonth(birthMonth, birthYear)
-                mapOf(
-                    "displayName" to safeName,
-                    "username" to safeUsername,
-                    "bio" to safeBio,
-                    "birthDay" to birthDay.coerceIn(1, maxDay),
-                    "birthMonth" to birthMonth,
-                    "birthYear" to birthYear,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            } else {
-                mapOf(
-                    "displayName" to safeName,
-                    "username" to safeUsername,
-                    "bio" to safeBio,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            }
-            userDoc(uid).update(payload).await()
+
+            db.runTransaction { tx ->
+                val userRef = userDoc(uid)
+                val userSnap = tx.get(userRef)
+                val oldUsername = normalizeUsername(userSnap.getString("username").orEmpty())
+                val newClaimRef = usernameDoc(safeUsername)
+                val newClaimSnap = tx.get(newClaimRef)
+                val oldClaimRef = if (oldUsername.isNotEmpty() && oldUsername != safeUsername) {
+                    usernameDoc(oldUsername)
+                } else null
+                val oldClaimSnap = oldClaimRef?.let { tx.get(it) }
+
+                if (newClaimSnap.exists() && newClaimSnap.getString("userId") != uid) {
+                    throw IllegalStateException("Username @$safeUsername sudah dipakai pengguna lain.")
+                }
+
+                if (!newClaimSnap.exists()) {
+                    tx.set(
+                        newClaimRef,
+                        mapOf(
+                            "userId" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                if (oldClaimRef != null && oldClaimSnap != null && oldClaimSnap.exists() &&
+                    oldClaimSnap.getString("userId") == uid
+                ) {
+                    tx.delete(oldClaimRef)
+                }
+
+                val payload = if (hasBirth) {
+                    val maxDay = daysInMonth(birthMonth, birthYear)
+                    mapOf(
+                        "displayName" to safeName,
+                        "username" to safeUsername,
+                        "bio" to safeBio,
+                        "birthDay" to birthDay.coerceIn(1, maxDay),
+                        "birthMonth" to birthMonth,
+                        "birthYear" to birthYear,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                } else {
+                    mapOf(
+                        "displayName" to safeName,
+                        "username" to safeUsername,
+                        "bio" to safeBio,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                }
+                tx.update(userRef, payload)
+            }.await()
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)

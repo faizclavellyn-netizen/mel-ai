@@ -23,6 +23,7 @@ import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
 import com.example.data.MelAiService
 import com.example.data.MelFirestoreRepository
+import com.example.data.isDevAccountEmail
 import com.example.ui.MelViewModel
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.KEY_PENDING_DISPLAY_NAME
@@ -93,7 +94,8 @@ private fun MelAiAppRoot() {
                             aiService = MelAiService(),
                             currentUserId = user.uid,
                             userDisplayName = pendingName ?: user.displayName ?: "Pengguna Mel",
-                            userEmail = user.email ?: ""
+                            userEmail = user.email ?: "",
+                            isDevAccount = isDevAccountEmail(user.email, user.isEmailVerified)
                         )
                     }
                 }

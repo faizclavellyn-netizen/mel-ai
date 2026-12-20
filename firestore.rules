@@ -16,8 +16,22 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isDevAuth() {
+      return isSignedIn() &&
+             request.auth.token.email == 'hezelltech@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(name) {
+      return name is string && name.size() >= 3 && name.size() <= 32 && name.matches('^[a-z0-9._]+$');
+    }
+
+    function isReservedUsername(name) {
+      return name in ['mel', 'melai', 'admin', 'dev', 'official', 'support', 'hezelltech', 'hezell', 'system', 'root'];
     }
 
     function incoming() {
@@ -104,6 +118,27 @@ service cloud.firestore {
              (!('cotDurationText' in data) || (data.cotDurationText is string && data.cotDurationText.size() <= 32)) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
+    }
+
+    // /usernames/{username} - atomic unique handle registry
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsernameKey(username);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidUsernameKey(username) &&
+                       (!isReservedUsername(username) || isDevAuth()) &&
+                       !exists(/databases/$(database)/documents/usernames/$(username)) &&
+                       incoming().keys().hasAll(['userId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'createdAt']) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().createdAt <= request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidUsernameKey(username) &&
+                       existing().userId == request.auth.uid;
     }
 
     // /users/{userId}

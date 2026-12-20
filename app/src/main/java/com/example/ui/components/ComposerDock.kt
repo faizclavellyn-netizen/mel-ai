@@ -166,7 +166,7 @@ fun ComposerDock(
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
@@ -268,7 +268,7 @@ fun ComposerDock(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)
+                            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
                     ) {
                         // Attachment Tray
                         if (attachments.isNotEmpty()) {
@@ -321,7 +321,7 @@ fun ComposerDock(
                             )
                         }
 
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(2.dp))
 
                         // Toolbar Row
                         Row(
@@ -598,14 +598,15 @@ fun ComposerDock(
                 }
             }
 
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(3.dp))
 
             Text(
                 text = "©2028 MEL AI | RIZVERSE.ID",
-                fontSize = 10.5.sp,
+                fontSize = 9.5.sp,
                 color = colors.textMuted,
                 letterSpacing = 0.4.sp,
-                fontFamily = PlusJakartaSansFontFamily
+                fontFamily = PlusJakartaSansFontFamily,
+                modifier = Modifier.padding(bottom = 2.dp)
             )
         }
     }
