@@ -606,6 +606,9 @@ fun MelChatScreen(
                 mainWorkspace(true)
             }
         }
+
+        // Smooth radial wave overlay when toggling Percakapan <-> Agent
+        com.example.ui.components.ModeShockwaveOverlay(isAgentMode = isAgent)
     }
 
     if (showProfileSheet) {

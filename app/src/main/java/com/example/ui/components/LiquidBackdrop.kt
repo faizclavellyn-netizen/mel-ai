@@ -46,7 +46,7 @@ fun LiquidBackdrop(
     }
     val targetOrb3 = when {
         isAgentMode && colors.isDark -> AgentOrange.copy(alpha = 0.13f)
-        isAgentMode -> AgentOrange.copy(alpha = 0.29f)
+        isAgentMode -> AgentOrange.copy(alpha = 0.30f)
         else -> colors.orb3
     }
 
@@ -75,15 +75,19 @@ fun LiquidBackdrop(
             val h = size.height
             val maxDim = maxOf(w, h)
 
-            // Orb 1: top-left cyan drift
+            // Smooth multi-stop radial orbs to prevent OLED gradient banding
             val c1 = Offset(
                 x = w * (0.12f + 0.08f * sin(phase)),
                 y = h * (0.08f + 0.06f * cos(phase * 0.9f))
             )
-            val r1 = maxDim * 0.62f
+            val r1 = maxDim * 0.64f
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(orb1Color, Color.Transparent),
+                    0.0f to orb1Color,
+                    0.28f to orb1Color.copy(alpha = orb1Color.alpha * 0.72f),
+                    0.56f to orb1Color.copy(alpha = orb1Color.alpha * 0.34f),
+                    0.82f to orb1Color.copy(alpha = orb1Color.alpha * 0.09f),
+                    1.0f to Color.Transparent,
                     center = c1,
                     radius = r1
                 ),
@@ -91,15 +95,18 @@ fun LiquidBackdrop(
                 radius = r1
             )
 
-            // Orb 2: right violet/sky drift
             val c2 = Offset(
                 x = w * (0.88f + 0.09f * cos(phase * 0.85f)),
                 y = h * (0.32f + 0.09f * sin(phase * 1.1f))
             )
-            val r2 = maxDim * 0.58f
+            val r2 = maxDim * 0.60f
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(orb2Color, Color.Transparent),
+                    0.0f to orb2Color,
+                    0.28f to orb2Color.copy(alpha = orb2Color.alpha * 0.72f),
+                    0.56f to orb2Color.copy(alpha = orb2Color.alpha * 0.34f),
+                    0.82f to orb2Color.copy(alpha = orb2Color.alpha * 0.09f),
+                    1.0f to Color.Transparent,
                     center = c2,
                     radius = r2
                 ),
@@ -107,15 +114,18 @@ fun LiquidBackdrop(
                 radius = r2
             )
 
-            // Orb 3: bottom pink/orange drift
             val c3 = Offset(
                 x = w * (0.46f + 0.12f * sin(phase * 0.75f + 1.2f)),
                 y = h * (0.90f + 0.08f * cos(phase * 0.95f))
             )
-            val r3 = maxDim * 0.56f
+            val r3 = maxDim * 0.58f
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(orb3Color, Color.Transparent),
+                    0.0f to orb3Color,
+                    0.28f to orb3Color.copy(alpha = orb3Color.alpha * 0.72f),
+                    0.56f to orb3Color.copy(alpha = orb3Color.alpha * 0.34f),
+                    0.82f to orb3Color.copy(alpha = orb3Color.alpha * 0.09f),
+                    1.0f to Color.Transparent,
                     center = c3,
                     radius = r3
                 ),

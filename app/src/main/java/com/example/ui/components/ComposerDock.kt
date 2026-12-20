@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -10,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,11 +64,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,6 +95,8 @@ import com.example.ui.theme.MelPink
 import com.example.ui.theme.MelTheme
 import com.example.ui.theme.MelViolet
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun ComposerDock(
@@ -113,22 +121,24 @@ fun ComposerDock(
     val isAgent = appMode == AppMode.AGENT
     var attachMenuOpen by remember { mutableStateOf(false) }
     var modelMenuOpen by remember { mutableStateOf(false) }
+    var inputFocused by remember { mutableStateOf(false) }
 
     val attachRotate by animateFloatAsState(if (attachMenuOpen) 45f else 0f, spring(dampingRatio = 0.65f), label = "attachRot")
     val modelChevronRotate by animateFloatAsState(if (modelMenuOpen) 180f else 0f, spring(dampingRatio = 0.65f), label = "modelChev")
+    val focusGlowBoost by animateFloatAsState(if (inputFocused) 1f else 0.78f, tween(260), label = "focusGlow")
 
     val infinite = rememberInfiniteTransition(label = "composerGlow")
-    val glowPulse by infinite.animateFloat(
-        initialValue = 0.52f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
-        label = "glowPulse"
-    )
-    val glowShift by infinite.animateFloat(
+    val glowPhase by infinite.animateFloat(
         initialValue = 0f,
-        targetValue = 180f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Reverse),
-        label = "glowShift"
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
+        label = "glowPhase"
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.56f,
+        targetValue = 0.94f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "glowPulse"
     )
     val voiceRingScale by infinite.animateFloat(
         initialValue = 1f,
@@ -137,11 +147,31 @@ fun ComposerDock(
         label = "voicePulse"
     )
 
-    val glowStart by animateColorAsState(if (isAgent) AgentCyan else MelCyan, tween(420), label = "g1")
-    val glowMid by animateColorAsState(if (isAgent) AgentSky else MelViolet, tween(420), label = "g2")
-    val glowEnd by animateColorAsState(if (isAgent) AgentOrange else MelPink, tween(420), label = "g3")
+    val colorAnim = tween<Color>(durationMillis = 480, easing = FastOutSlowInEasing)
+    val glowStart by animateColorAsState(if (isAgent) AgentCyan else MelCyan, colorAnim, label = "g1")
+    val glowMid by animateColorAsState(if (isAgent) AgentSky else Color(0xFFB694FF), colorAnim, label = "g2")
+    val glowEnd by animateColorAsState(if (isAgent) AgentOrange else Color(0xFFFF88BE), colorAnim, label = "g3")
+    val sendGradStart by animateColorAsState(if (isAgent) AgentTeal else colors.accentSolid, colorAnim, label = "send1")
+    val sendGradEnd by animateColorAsState(if (isAgent) AgentOrange else colors.accentSolid, colorAnim, label = "send2")
+    val cursorColor by animateColorAsState(if (isAgent) AgentOrange else colors.textPrimary, colorAnim, label = "cursor")
+    val borderStart by animateColorAsState(
+        if (isAgent) AgentCyan.copy(alpha = 0.50f) else colors.borderHairline,
+        colorAnim,
+        label = "border1"
+    )
+    val borderMid by animateColorAsState(
+        if (isAgent) AgentSky.copy(alpha = 0.42f) else colors.borderHairline,
+        colorAnim,
+        label = "border2"
+    )
+    val borderEnd by animateColorAsState(
+        if (isAgent) AgentOrange.copy(alpha = 0.52f) else colors.borderHairline,
+        colorAnim,
+        label = "border3"
+    )
 
     val canSend = isGenerating || inputText.isNotBlank() || attachments.isNotEmpty()
+    val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Column(
         modifier = modifier
@@ -163,35 +193,91 @@ fun ComposerDock(
                 onModeChange = onModeChange
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Composer Container with Pulsing Multi-Color Aura Behind Top Edge
+            // Composer Container with Soft Multi-Pool Radial Glow (matches HTML .composer-pulse-glow)
             Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
+                Canvas(
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .height(44.dp)
+                        .fillMaxWidth()
+                        .height(64.dp)
                         .align(Alignment.TopCenter)
-                        .offset(y = (-12).dp)
-                        .alpha(glowPulse * if (colors.isDark) 0.72f else 0.85f)
-                        .blur(20.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(glowStart, glowMid, glowEnd),
-                                start = Offset(glowShift, 0f),
-                                end = Offset(glowShift + 520f, 40f)
-                            )
+                        .offset(y = (-24).dp)
+                        .alpha((glowPulse * focusGlowBoost * if (colors.isDark) 0.72f else 0.86f).coerceIn(0f, 1f))
+                        .then(
+                            if (hasHardwareBlur) {
+                                Modifier.blur(20.dp, BlurredEdgeTreatment.Unbounded)
+                            } else {
+                                Modifier
+                            }
                         )
-                )
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val drift = sin(glowPhase) * w * 0.08f
+                    val drift2 = sin(glowPhase + 1.4f) * w * 0.06f
+                    val baseAlpha = if (hasHardwareBlur) 0.85f else 0.50f
+
+                    // Left radial glow pool (Cyan)
+                    val cLeft = Offset(w * 0.22f + drift, h * 0.68f)
+                    val rLeft = w * 0.36f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.0f to glowStart.copy(alpha = baseAlpha),
+                            0.42f to glowStart.copy(alpha = baseAlpha * 0.45f),
+                            0.78f to glowStart.copy(alpha = baseAlpha * 0.12f),
+                            1.0f to Color.Transparent,
+                            center = cLeft,
+                            radius = rLeft
+                        ),
+                        center = cLeft,
+                        radius = rLeft
+                    )
+
+                    // Center radial glow pool (Violet / Sky)
+                    val cMid = Offset(w * 0.50f - drift2, h * 0.60f)
+                    val rMid = w * 0.38f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.0f to glowMid.copy(alpha = baseAlpha * 1.05f),
+                            0.42f to glowMid.copy(alpha = baseAlpha * 0.48f),
+                            0.78f to glowMid.copy(alpha = baseAlpha * 0.12f),
+                            1.0f to Color.Transparent,
+                            center = cMid,
+                            radius = rMid
+                        ),
+                        center = cMid,
+                        radius = rMid
+                    )
+
+                    // Right radial glow pool (Pink / Orange)
+                    val cRight = Offset(w * 0.78f - drift, h * 0.68f)
+                    val rRight = w * 0.36f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.0f to glowEnd.copy(alpha = baseAlpha),
+                            0.42f to glowEnd.copy(alpha = baseAlpha * 0.45f),
+                            0.78f to glowEnd.copy(alpha = baseAlpha * 0.12f),
+                            1.0f to Color.Transparent,
+                            center = cRight,
+                            radius = rRight
+                        ),
+                        center = cRight,
+                        radius = rRight
+                    )
+                }
 
                 Surface(
                     shape = RoundedCornerShape(26.dp),
                     color = colors.glassComposer,
-                    shadowElevation = if (colors.isDark) 0.dp else 6.dp,
+                    shadowElevation = if (colors.isDark) 0.dp else 8.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, colors.borderHairline, RoundedCornerShape(26.dp))
+                        .border(
+                            width = if (isAgent) 1.2.dp else 1.dp,
+                            brush = Brush.linearGradient(listOf(borderStart, borderMid, borderEnd)),
+                            shape = RoundedCornerShape(26.dp)
+                        )
                 ) {
                     Column(
                         modifier = Modifier
@@ -240,10 +326,11 @@ fun ComposerDock(
                                     lineHeight = 22.sp,
                                     color = colors.textPrimary
                                 ),
-                                cursorBrush = SolidColor(if (isAgent) AgentOrange else colors.textPrimary),
+                                cursorBrush = SolidColor(cursorColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 26.dp)
+                                    .onFocusChanged { inputFocused = it.isFocused }
                                     .testTag("composer_input")
                             )
                         }
@@ -423,11 +510,7 @@ fun ComposerDock(
                                             .alpha(if (canSend) 1f else 0.34f)
                                             .clip(CircleShape)
                                             .background(
-                                                if (isAgent && canSend) {
-                                                    Brush.linearGradient(listOf(AgentTeal, AgentOrange))
-                                                } else {
-                                                    Brush.linearGradient(listOf(colors.accentSolid, colors.accentSolid))
-                                                }
+                                                Brush.linearGradient(listOf(sendGradStart, sendGradEnd))
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -465,42 +548,54 @@ private fun ModeSwitcherPill(
 ) {
     val colors = MelTheme.colors
     val isAgent = appMode == AppMode.AGENT
-    val pillWidth = 236.dp
-    val thumbOffset by animateDpAsState(
-        targetValue = if (isAgent) 114.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "modeThumb"
+
+    val colorAnim = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
+    val thumbStart by animateColorAsState(
+        if (isAgent) AgentCyan.copy(alpha = 0.28f) else colors.glassSurfaceHover,
+        colorAnim,
+        label = "thumbStart"
+    )
+    val thumbEnd by animateColorAsState(
+        if (isAgent) AgentOrange.copy(alpha = 0.30f) else colors.glassSurfaceHover,
+        colorAnim,
+        label = "thumbEnd"
+    )
+    val thumbBorder by animateColorAsState(
+        if (isAgent) AgentSky.copy(alpha = 0.42f) else colors.borderHairline,
+        colorAnim,
+        label = "thumbBorder"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
-            .width(pillWidth)
+            .width(244.dp)
             .clip(CircleShape)
             .background(colors.glassSurface)
             .border(1.dp, colors.borderHairline, CircleShape)
             .padding(3.dp)
     ) {
+        val halfWidth = maxWidth / 2f
+        val thumbOffset by animateDpAsState(
+            targetValue = if (isAgent) halfWidth else 0.dp,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f),
+            label = "modeThumb"
+        )
+
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
-                .width(114.dp)
-                .height(34.dp)
+                .width(halfWidth)
+                .height(36.dp)
                 .clip(CircleShape)
-                .background(
-                    if (isAgent) {
-                        Brush.linearGradient(
-                            listOf(AgentCyan.copy(alpha = 0.25f), AgentOrange.copy(alpha = 0.28f))
-                        )
-                    } else {
-                        Brush.linearGradient(listOf(colors.glassSurfaceHover, colors.glassSurfaceHover))
-                    }
-                )
+                .background(Brush.linearGradient(listOf(thumbStart, thumbEnd)))
+                .border(0.75.dp, thumbBorder, CircleShape)
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             ModePillTab(
                 label = "Percakapan",
                 icon = Icons.Rounded.ChatBubbleOutline,
                 selected = !isAgent,
+                activeTint = colors.textPrimary,
                 onClick = { onModeChange(AppMode.CHAT) },
                 modifier = Modifier
                     .weight(1f)
@@ -510,6 +605,7 @@ private fun ModeSwitcherPill(
                 label = "Agent",
                 icon = Icons.Rounded.Terminal,
                 selected = isAgent,
+                activeTint = colors.textPrimary,
                 onClick = { onModeChange(AppMode.AGENT) },
                 modifier = Modifier
                     .weight(1f)
@@ -524,13 +620,19 @@ private fun ModePillTab(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
+    activeTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MelTheme.colors
+    val tint by animateColorAsState(
+        targetValue = if (selected) activeTint else colors.textMuted,
+        animationSpec = tween(220),
+        label = "tabTint"
+    )
     Row(
         modifier = modifier
-            .height(34.dp)
+            .height(36.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
@@ -539,15 +641,15 @@ private fun ModePillTab(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) colors.textPrimary else colors.textMuted,
-            modifier = Modifier.size(14.dp)
+            tint = tint,
+            modifier = Modifier.size(14.5.dp)
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) colors.textPrimary else colors.textMuted,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = tint,
             fontFamily = PlusJakartaSansFontFamily,
             maxLines = 1
         )
