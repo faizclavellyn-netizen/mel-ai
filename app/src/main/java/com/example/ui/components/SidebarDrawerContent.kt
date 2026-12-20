@@ -91,6 +91,7 @@ fun SidebarDrawerContent(
     onDeleteConversation: (String) -> Unit,
     onToggleTheme: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenTools: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -223,6 +224,39 @@ fun SidebarDrawerContent(
         }
 
         Spacer(Modifier.height(10.dp))
+
+        // Agent-only Tools Pill (matches reference sidebar highlight)
+        if (isAgentMode) {
+            Surface(
+                onClick = onOpenTools,
+                shape = CircleShape,
+                color = if (colors.isDark) Color(0xFF1A1B20) else Color(0xFFF2F3F7),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sidebar_tools_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = MelIcons.Tools,
+                        contentDescription = "Tools",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = "Tools",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = colors.textPrimary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
 
         // Search Bar
         Row(

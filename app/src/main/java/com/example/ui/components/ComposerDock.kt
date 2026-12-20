@@ -80,13 +80,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AgentSkillDoc
 import com.example.data.AppMode
 import com.example.data.MelModelMode
 import com.example.data.PendingAttachment
+import com.example.data.applyMentionReplacement
+import com.example.data.detectActiveMentionQuery
 import com.example.ui.theme.AgentCyan
 import com.example.ui.theme.AgentOrange
 import com.example.ui.theme.AgentSky
 import com.example.ui.theme.AgentTeal
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
 import com.example.ui.theme.MelTheme
@@ -104,6 +108,9 @@ fun ComposerDock(
     isGenerating: Boolean,
     isRecordingVoice: Boolean,
     showModeSwitcher: Boolean = true,
+    agentSkills: List<AgentSkillDoc> = emptyList(),
+    onOpenCreateSkill: () -> Unit = {},
+    onOpenTools: () -> Unit = {},
     onInputChange: (String) -> Unit,
     onModeChange: (AppMode) -> Unit,
     onModelChange: (MelModelMode) -> Unit,
@@ -121,9 +128,22 @@ fun ComposerDock(
     var modelMenuOpen by remember { mutableStateOf(false) }
     var inputFocused by remember { mutableStateOf(false) }
 
+    val activeMentionQuery = if (isAgent) detectActiveMentionQuery(inputText) else null
+    val matchingMentionSkills = remember(agentSkills, activeMentionQuery) {
+        val q = activeMentionQuery ?: return@remember emptyList()
+        agentSkills.filter {
+            q.isEmpty() ||
+                it.slug.lowercase().contains(q) ||
+                it.title.lowercase().contains(q)
+        }.take(4)
+    }
+    val showPromptShortcut = activeMentionQuery != null && ("prompt".startsWith(activeMentionQuery) || activeMentionQuery.isEmpty())
+    val showCreateShortcut = activeMentionQuery != null && ("buat".startsWith(activeMentionQuery) || "skill".startsWith(activeMentionQuery) || activeMentionQuery.isEmpty())
+    val showMentionPopup = isAgent && activeMentionQuery != null && (showPromptShortcut || showCreateShortcut || matchingMentionSkills.isNotEmpty())
+
     val attachRotate by animateFloatAsState(if (attachMenuOpen) 45f else 0f, spring(dampingRatio = 0.65f), label = "attachRot")
     val modelChevronRotate by animateFloatAsState(if (modelMenuOpen) 180f else 0f, spring(dampingRatio = 0.65f), label = "modelChev")
-    val focusGlowBoost by animateFloatAsState(if (inputFocused) 1f else 0.78f, tween(260), label = "focusGlow")
+    val focusGlowBoost by animateFloatAsState(if (inputFocused) 1f else 0.88f, tween(260), label = "focusGlow")
 
     val infinite = rememberInfiniteTransition(label = "composerGlow")
     val glowPhase by infinite.animateFloat(
@@ -133,9 +153,9 @@ fun ComposerDock(
         label = "glowPhase"
     )
     val glowPulse by infinite.animateFloat(
-        initialValue = 0.56f,
-        targetValue = 0.94f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.70f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "glowPulse"
     )
     val voiceRingScale by infinite.animateFloat(
@@ -147,13 +167,17 @@ fun ComposerDock(
 
     val colorAnim = tween<Color>(durationMillis = 480, easing = FastOutSlowInEasing)
     val glowStart by animateColorAsState(if (isAgent) AgentCyan else MelCyan, colorAnim, label = "g1")
-    val glowMid by animateColorAsState(if (isAgent) AgentSky else Color(0xFFB694FF), colorAnim, label = "g2")
-    val glowEnd by animateColorAsState(if (isAgent) AgentOrange else Color(0xFFFF88BE), colorAnim, label = "g3")
+    val glowMid by animateColorAsState(if (isAgent) AgentSky else Color(0xFFA77DFF), colorAnim, label = "g2")
+    val glowEnd by animateColorAsState(if (isAgent) AgentOrange else Color(0xFFFF72B6), colorAnim, label = "g3")
     val sendGradStart by animateColorAsState(if (isAgent) AgentTeal else colors.accentSolid, colorAnim, label = "send1")
     val sendGradEnd by animateColorAsState(if (isAgent) AgentOrange else colors.accentSolid, colorAnim, label = "send2")
     val cursorColor by animateColorAsState(if (isAgent) AgentOrange else colors.textPrimary, colorAnim, label = "cursor")
     val composerBorderColor by animateColorAsState(
-        targetValue = if (inputFocused) colors.borderStrong else colors.borderHairline,
+        targetValue = when {
+            isAgent && inputFocused -> AgentOrange.copy(alpha = 0.55f)
+            inputFocused -> colors.borderStrong
+            else -> colors.borderHairline
+        },
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "composerBorder"
     )
@@ -166,7 +190,7 @@ fun ComposerDock(
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 0.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
@@ -175,6 +199,71 @@ fun ComposerDock(
                 .widthIn(max = 720.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Agent-only @mention / @prompt / @buat autocomplete popup
+            AnimatedVisibility(
+                visible = showMentionPopup,
+                enter = fadeIn(tween(150)) + expandVertically(tween(180)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = colors.glassMenu,
+                    shadowElevation = if (colors.isDark) 0.dp else 10.dp,
+                    border = BorderStroke(1.dp, colors.borderHairline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("agent_mention_popup")
+                ) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)) {
+                        if (showCreateShortcut) {
+                            MentionPopupRow(
+                                icon = MelIcons.Plus,
+                                iconTint = AgentOrange,
+                                tagLabel = "@buat",
+                                subtitle = "Buat keahlian khusus baru untuk Mel Agent",
+                                onClick = {
+                                    onInputChange(applyMentionReplacement(inputText, "").trimEnd())
+                                    onOpenCreateSkill()
+                                }
+                            )
+                        }
+                        if (showPromptShortcut) {
+                            MentionPopupRow(
+                                icon = MelIcons.Tools,
+                                iconTint = AgentCyan,
+                                tagLabel = "@prompt",
+                                subtitle = "Buka Tools atau terapkan instruksi terstruktur",
+                                onClick = {
+                                    onInputChange(applyMentionReplacement(inputText, "@prompt"))
+                                }
+                            )
+                        }
+                        matchingMentionSkills.forEach { skill ->
+                            MentionPopupRow(
+                                icon = MelIcons.SkillDoc,
+                                iconTint = if (skill.enabled) AgentSky else colors.textMuted,
+                                tagLabel = "@${skill.slug}",
+                                subtitle = skill.description.ifBlank { skill.title },
+                                onClick = {
+                                    onInputChange(applyMentionReplacement(inputText, "@${skill.slug}"))
+                                }
+                            )
+                        }
+                        MentionPopupRow(
+                            icon = MelIcons.Connector,
+                            iconTint = colors.textSecondary,
+                            tagLabel = "Tools",
+                            subtitle = "Kelola konektor & daftar keahlian Agent",
+                            onClick = {
+                                onInputChange(applyMentionReplacement(inputText, "").trimEnd())
+                                onOpenTools()
+                            }
+                        )
+                    }
+                }
+            }
+
             // Mode Switcher Pill: visible only before a conversation starts (Focus Mode)
             AnimatedVisibility(
                 visible = showModeSwitcher,
@@ -190,18 +279,13 @@ fun ComposerDock(
                 }
             }
 
-            // Composer Container with Ultra-Soft Feathered Glow (faithful to HTML .composer-pulse-glow)
+            // Composer Container: matchParentSize() glow Canvas so Box height == EXACTLY Surface height!
             Box(modifier = Modifier.fillMaxWidth()) {
-                // IMPORTANT: Do NOT apply .alpha() on this blurred Canvas!
-                // Applying .alpha() forces a clipped offscreen saveLayer that turns the glow into a hard box.
-                // Instead, opacity is multiplied directly into every radial gradient stop, and the Canvas
-                // extends generously beyond the visible aura so every pool fades to Transparent cleanly.
+                // Do NOT apply .alpha() on this blurred Canvas; opacity lives in gradient stops.
                 Canvas(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .align(Alignment.TopCenter)
-                        .offset(y = (-56).dp)
+                        .matchParentSize()
+                        .offset(y = (-14).dp)
                         .then(
                             if (hasHardwareBlur) {
                                 Modifier.blur(26.dp, BlurredEdgeTreatment.Unbounded)
@@ -217,10 +301,10 @@ fun ComposerDock(
                     val masterOpacity = (
                         glowPulse *
                             focusGlowBoost *
-                            if (colors.isDark) 0.56f else 0.72f
+                            if (colors.isDark) 0.72f else 0.86f
                         ).coerceIn(0f, 1f)
-                    val base = masterOpacity * if (hasHardwareBlur) 0.92f else 0.48f
-                    val scaleY = 0.50f + 0.14f * glowPulse
+                    val base = masterOpacity * if (hasHardwareBlur) 0.96f else 0.54f
+                    val scaleY = 0.62f + 0.14f * glowPulse
 
                     fun drawSoftPool(color: Color, cx: Float, cy: Float, radiusPx: Float, weight: Float) {
                         val a = (base * weight).coerceIn(0f, 1f)
@@ -228,10 +312,9 @@ fun ComposerDock(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     0.00f to color.copy(alpha = a),
-                                    0.22f to color.copy(alpha = a * 0.72f),
-                                    0.44f to color.copy(alpha = a * 0.36f),
-                                    0.66f to color.copy(alpha = a * 0.13f),
-                                    0.85f to color.copy(alpha = a * 0.03f),
+                                    0.24f to color.copy(alpha = a * 0.74f),
+                                    0.48f to color.copy(alpha = a * 0.36f),
+                                    0.72f to color.copy(alpha = a * 0.13f),
                                     1.00f to Color.Transparent,
                                     center = Offset(cx, cy),
                                     radius = radiusPx
@@ -242,21 +325,18 @@ fun ComposerDock(
                         }
                     }
 
-                    val poolRadius = minOf(w * 0.24f, h * 0.62f)
-                    val baseCy = h * 0.56f
+                    val poolRadius = minOf(w * 0.28f, maxOf(h * 0.95f, 82.dp.toPx()))
+                    val baseCy = h * 0.32f
 
-                    // Left pool (Cyan)
-                    drawSoftPool(glowStart, w * 0.25f + drift, baseCy + 4.dp.toPx(), poolRadius, 0.94f)
-                    // Center pool (Lavender / Sky)
-                    drawSoftPool(glowMid, w * 0.50f - drift2, baseCy - 2.dp.toPx(), poolRadius * 1.12f, 1.0f)
-                    // Right pool (Pink / Orange)
-                    drawSoftPool(glowEnd, w * 0.75f - drift, baseCy + 4.dp.toPx(), poolRadius, 0.90f)
+                    drawSoftPool(glowStart, w * 0.22f + drift, baseCy + 4.dp.toPx(), poolRadius, 0.95f)
+                    drawSoftPool(glowMid, w * 0.50f - drift2, baseCy - 4.dp.toPx(), poolRadius * 1.15f, 1.0f)
+                    drawSoftPool(glowEnd, w * 0.78f - drift, baseCy + 4.dp.toPx(), poolRadius, 0.92f)
                 }
 
                 Surface(
                     shape = RoundedCornerShape(26.dp),
                     color = colors.glassComposer,
-                    shadowElevation = if (colors.isDark) 0.dp else 8.dp,
+                    shadowElevation = if (colors.isDark) 0.dp else 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(
@@ -268,7 +348,7 @@ fun ComposerDock(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)
+                            .padding(top = 12.dp, bottom = 2.dp)
                     ) {
                         // Attachment Tray
                         if (attachments.isNotEmpty()) {
@@ -276,7 +356,7 @@ fun ComposerDock(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(bottom = 8.dp),
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 attachments.forEach { att ->
@@ -292,11 +372,11 @@ fun ComposerDock(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .padding(horizontal = 16.dp, vertical = 2.dp)
                         ) {
                             if (inputText.isEmpty()) {
                                 Text(
-                                    text = if (isAgent) "Beri tugas untuk Mel Agent…" else "Tulis sesuatu untuk Mel",
+                                    text = if (isAgent) "Beri tugas untuk Mel Agent… (@ untuk Tools)" else "Tulis sesuatu untuk Mel",
                                     color = colors.textMuted,
                                     fontSize = 15.sp,
                                     fontFamily = PlusJakartaSansFontFamily
@@ -321,17 +401,17 @@ fun ComposerDock(
                             )
                         }
 
-                        Spacer(Modifier.height(2.dp))
-
-                        // Toolbar Row
+                        // Toolbar Row: + & model flush left, mic & send flush right (no awkward dead gaps)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy((-6).dp)
                             ) {
                                 // Attach Button + Rounded Dropdown Menu
                                 Box {
@@ -448,14 +528,14 @@ fun ComposerDock(
                                     ) {
                                         Row(
                                             modifier = Modifier
-                                                .heightIn(min = 38.dp)
-                                                .padding(horizontal = 12.dp),
+                                                .heightIn(min = 34.dp)
+                                                .padding(horizontal = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
                                                 text = modelMode.displayName,
-                                                fontSize = 12.5.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = colors.textSecondary,
                                                 fontFamily = PlusJakartaSansFontFamily,
@@ -466,7 +546,7 @@ fun ComposerDock(
                                                 contentDescription = "Pilih model",
                                                 tint = colors.textMuted,
                                                 modifier = Modifier
-                                                    .size(15.dp)
+                                                    .size(14.dp)
                                                     .rotate(modelChevronRotate)
                                             )
                                         }
@@ -541,16 +621,16 @@ fun ComposerDock(
                                 }
                             }
 
-                            // Right Tools: Voice + Send/Stop
+                            // Right Tools: Voice + Send/Stop tucked right next to each other
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy((-8).dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     if (isRecordingVoice) {
                                         Box(
                                             modifier = Modifier
-                                                .size(36.dp)
+                                                .size(34.dp)
                                                 .scale(voiceRingScale)
                                                 .clip(CircleShape)
                                                 .background(MelPink.copy(alpha = 0.28f))
@@ -598,7 +678,7 @@ fun ComposerDock(
                 }
             }
 
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(6.dp))
 
             Text(
                 text = "©2028 MEL AI | RIZVERSE.ID",
@@ -607,6 +687,59 @@ fun ComposerDock(
                 letterSpacing = 0.4.sp,
                 fontFamily = PlusJakartaSansFontFamily,
                 modifier = Modifier.padding(bottom = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MentionPopupRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    tagLabel: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val colors = MelTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = tagLabel,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                fontFamily = PlusJakartaSansFontFamily,
+                fontSize = 11.5.sp,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

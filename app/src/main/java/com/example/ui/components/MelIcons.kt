@@ -410,4 +410,65 @@ object MelIcons {
             }
         }
     }
+
+    /** Hexagon nut icon for Agent Tools (matches attached reference) */
+    val Tools: ImageVector by lazy {
+        strokeIcon("MelTools") {
+            strokePath(1.75f) {
+                moveTo(12f, 3.2f)
+                lineTo(19.6f, 7.6f)
+                lineTo(19.6f, 16.4f)
+                lineTo(12f, 20.8f)
+                lineTo(4.4f, 16.4f)
+                lineTo(4.4f, 7.6f); close()
+            }
+            strokePath(1.75f) {
+                moveTo(15.2f, 12f)
+                curveTo(15.2f, 13.77f, 13.77f, 15.2f, 12f, 15.2f)
+                curveTo(10.23f, 15.2f, 8.8f, 13.77f, 8.8f, 12f)
+                curveTo(8.8f, 10.23f, 10.23f, 8.8f, 12f, 8.8f)
+                curveTo(13.77f, 8.8f, 15.2f, 10.23f, 15.2f, 12f); close()
+            }
+        }
+    }
+
+    /** Scroll / document skill glyph for Keahlian */
+    val SkillDoc: ImageVector by lazy {
+        strokeIcon("MelSkillDoc") {
+            strokePath(1.7f) {
+                moveTo(8f, 4.5f); lineTo(17f, 4.5f)
+                quadTo(19f, 4.5f, 19f, 6.5f); lineTo(19f, 16f)
+                quadTo(19f, 18.5f, 16.5f, 18.5f); lineTo(7.5f, 18.5f)
+                quadTo(5f, 18.5f, 5f, 16f); lineTo(5f, 15f)
+                lineTo(14.5f, 15f)
+                moveTo(8f, 4.5f); quadTo(6f, 4.5f, 6f, 6.5f); lineTo(6f, 15f)
+                moveTo(9.5f, 8.5f); lineTo(15.5f, 8.5f)
+                moveTo(9.5f, 11.5f); lineTo(13.5f, 11.5f)
+            }
+        }
+    }
+
+    /** Sleek connector plug icon */
+    val Connector: ImageVector by lazy {
+        strokeIcon("MelConnector") {
+            strokePath(1.75f) {
+                moveTo(9f, 3.5f); lineTo(9f, 7.5f)
+                moveTo(15f, 3.5f); lineTo(15f, 7.5f)
+                moveTo(6.5f, 7.5f); lineTo(17.5f, 7.5f)
+                lineTo(17.5f, 11f)
+                curveTo(17.5f, 14.04f, 15.04f, 16.5f, 12f, 16.5f)
+                curveTo(8.96f, 16.5f, 6.5f, 14.04f, 6.5f, 11f); close()
+                moveTo(12f, 16.5f); lineTo(12f, 20.5f)
+            }
+        }
+    }
+
+    /** Clean rounded back arrow */
+    val ArrowBack: ImageVector by lazy {
+        strokeIcon("MelArrowBack") {
+            strokePath(1.85f) {
+                moveTo(15f, 5.5f); lineTo(8.5f, 12f); lineTo(15f, 18.5f)
+            }
+        }
+    }
 }

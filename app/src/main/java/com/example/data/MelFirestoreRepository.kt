@@ -700,4 +700,136 @@ class MelFirestoreRepository(
             Result.failure(e)
         }
     }
+
+    private fun skillsCol(uid: String) = userDoc(uid).collection("skills")
+
+    fun observeSkills(userId: String): Flow<List<AgentSkillDoc>> = flow {
+        require(userId.isNotBlank()) { "userId tidak boleh kosong" }
+        val path = "users/$userId/skills"
+        emitAll(
+            skillsCol(userId)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AgentSkillDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == userId) {
+                        handleFirestoreError(fsError ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveSkill(
+        userId: String,
+        slug: String,
+        title: String,
+        description: String,
+        instructions: String,
+        category: String = "Kustom",
+        enabled: Boolean = true,
+        isPreset: Boolean = false
+    ): Result<Unit> {
+        val safeSlug = sanitizeSkillSlug(slug)
+        val path = "users/$userId/skills/$safeSlug"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            if (!SKILL_SLUG_REGEX.matches(safeSlug)) {
+                return Result.failure(
+                    IllegalArgumentException("Nama keahlian minimal 2 karakter (huruf kecil, angka, tanda -).")
+                )
+            }
+            val safeTitle = title.trim().ifBlank { safeSlug }.take(80)
+            val safeDesc = description.trim().take(240)
+            val safeInstr = instructions.trim().take(4000)
+            if (safeInstr.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Instruksi keahlian wajib diisi."))
+            }
+            val safeCategory = category.trim().ifBlank { "Kustom" }.take(40)
+            val ref = skillsCol(uid).document(safeSlug)
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                ref.update(
+                    mapOf(
+                        "title" to safeTitle,
+                        "description" to safeDesc,
+                        "instructions" to safeInstr,
+                        "category" to safeCategory,
+                        "enabled" to enabled,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "slug" to safeSlug,
+                        "title" to safeTitle,
+                        "description" to safeDesc,
+                        "instructions" to safeInstr,
+                        "category" to safeCategory,
+                        "enabled" to enabled,
+                        "isPreset" to isPreset,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSkillEnabled(userId: String, skillSlug: String, enabled: Boolean): Result<Unit> {
+        val safeSlug = sanitizeSkillSlug(skillSlug)
+        val path = "users/$userId/skills/$safeSlug"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            skillsCol(uid).document(safeSlug).update(
+                mapOf(
+                    "enabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSkill(userId: String, skillSlug: String): Result<Unit> {
+        val safeSlug = sanitizeSkillSlug(skillSlug)
+        val path = "users/$userId/skills/$safeSlug"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            skillsCol(uid).document(safeSlug).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }

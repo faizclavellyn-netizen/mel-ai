@@ -120,6 +120,32 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    // Custom Agent Tools skill validation
+    function isValidSkill(data, skillId) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.slug is string &&
+             data.slug == skillId &&
+             data.slug.size() >= 2 &&
+             data.slug.size() <= 40 &&
+             data.slug.matches('^[a-z0-9][a-z0-9\\-]{1,39}$') &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.description is string &&
+             data.description.size() <= 240 &&
+             data.instructions is string &&
+             data.instructions.size() >= 1 &&
+             data.instructions.size() <= 4000 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 40 &&
+             data.enabled is bool &&
+             data.isPreset is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
     // /usernames/{username} - atomic unique handle registry
     match /usernames/{username} {
       allow get: if isSignedIn() && isValidUsernameKey(username);
@@ -235,6 +261,35 @@ service cloud.firestore {
 
           allow delete: if isOwner(userId) && isValidId(convId) && isValidId(msgId);
         }
+      }
+
+      // /users/{userId}/skills/{skillId}
+      match /skills/{skillId} {
+        allow get: if isOwner(userId) && isValidId(skillId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         incoming().keys().hasAll(['userId', 'slug', 'title', 'description', 'instructions', 'category', 'enabled', 'isPreset', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'slug', 'title', 'description', 'instructions', 'category', 'enabled', 'isPreset', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt <= request.time &&
+                         isValidSkill(incoming(), skillId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         isValidSkill(incoming(), skillId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().slug == existing().slug &&
+                         incoming().isPreset == existing().isPreset &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'instructions', 'category', 'enabled', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(skillId);
       }
     }
   }

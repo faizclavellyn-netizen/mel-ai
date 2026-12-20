@@ -1,8 +1,12 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AgentConnectorId
+import com.example.data.AgentConnectorPrefs
+import com.example.data.AgentSkillDoc
 import com.example.data.AppMode
 import com.example.data.BlobMood
 import com.example.data.CREDIT_RESET_INTERVAL_MS
@@ -14,11 +18,15 @@ import com.example.data.MelAiService
 import com.example.data.MelFirestoreRepository
 import com.example.data.MelModelMode
 import com.example.data.PendingAttachment
+import com.example.data.PresetAgentSkill
 import com.example.data.SandboxState
 import com.example.data.SandboxTab
 import com.example.data.TerminalEntry
 import com.example.data.TerminalLineKind
+import com.example.data.ToolsTab
 import com.example.data.UserProfile
+import com.example.data.applyMentionReplacement
+import com.example.data.buildAgentSkillsPrompt
 import com.example.data.defaultTerminalLogs
 import com.example.data.defaultUsernameFrom
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -78,7 +86,12 @@ data class MelUiState(
     val errorBanner: String? = null,
     val editingMessageId: String? = null,
     val expandedCotMessageIds: Set<String> = emptySet(),
-    val isRecordingVoice: Boolean = false
+    val isRecordingVoice: Boolean = false,
+    val showToolsSheet: Boolean = false,
+    val toolsInitialTab: ToolsTab = ToolsTab.EXPLORE,
+    val showCreateSkillDialog: Boolean = false,
+    val editingSkill: AgentSkillDoc? = null,
+    val connectors: Map<AgentConnectorId, Boolean> = AgentConnectorId.defaultMap()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -157,6 +170,134 @@ class MelViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    val skills: StateFlow<List<AgentSkillDoc>> = repository.observeSkills(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(VM_TAG, "Failed observing skills", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    private var connectorsLoaded = false
+
+    fun loadConnectors(context: Context) {
+        if (connectorsLoaded) return
+        connectorsLoaded = true
+        val loaded = AgentConnectorPrefs.loadAll(context, currentUserId)
+        _uiState.update { it.copy(connectors = loaded) }
+    }
+
+    fun isConnectorEnabled(id: AgentConnectorId): Boolean =
+        _uiState.value.connectors[id] ?: id.defaultEnabled
+
+    fun toggleConnector(context: Context, id: AgentConnectorId, enabled: Boolean) {
+        AgentConnectorPrefs.setEnabled(context, currentUserId, id, enabled)
+        _uiState.update { state ->
+            state.copy(connectors = state.connectors + (id to enabled))
+        }
+        showToast(if (enabled) "${id.title} diaktifkan" else "${id.title} dinonaktifkan")
+    }
+
+    fun openToolsSheet(tab: ToolsTab = ToolsTab.EXPLORE) {
+        if (_uiState.value.appMode != AppMode.AGENT) return
+        _uiState.update { it.copy(showToolsSheet = true, toolsInitialTab = tab) }
+    }
+
+    fun closeToolsSheet() {
+        _uiState.update { it.copy(showToolsSheet = false) }
+    }
+
+    fun openCreateSkillDialog(editing: AgentSkillDoc? = null) {
+        _uiState.update { it.copy(showCreateSkillDialog = true, editingSkill = editing) }
+    }
+
+    fun closeCreateSkillDialog() {
+        _uiState.update { it.copy(showCreateSkillDialog = false, editingSkill = null) }
+    }
+
+    fun installPresetSkill(preset: PresetAgentSkill) {
+        viewModelScope.launch {
+            repository.saveSkill(
+                userId = currentUserId,
+                slug = preset.slug,
+                title = preset.title,
+                description = preset.description,
+                instructions = preset.instructions,
+                category = preset.category,
+                enabled = true,
+                isPreset = true
+            )
+                .onSuccess { showToast("@${preset.slug} dipasang ke Keahlian") }
+                .onFailure { err -> showToast(err.message ?: "Gagal memasang keahlian") }
+        }
+    }
+
+    fun saveCustomSkill(
+        slug: String,
+        title: String,
+        description: String,
+        instructions: String,
+        category: String
+    ) {
+        val editing = _uiState.value.editingSkill
+        viewModelScope.launch {
+            repository.saveSkill(
+                userId = currentUserId,
+                slug = editing?.slug ?: slug,
+                title = title,
+                description = description,
+                instructions = instructions,
+                category = category,
+                enabled = editing?.enabled ?: true,
+                isPreset = editing?.isPreset ?: false
+            )
+                .onSuccess {
+                    closeCreateSkillDialog()
+                    showToast(if (editing == null) "Keahlian @$slug dibuat" else "Keahlian diperbarui")
+                }
+                .onFailure { err -> showToast(err.message ?: "Gagal menyimpan keahlian") }
+        }
+    }
+
+    fun toggleSkill(skill: AgentSkillDoc, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.toggleSkillEnabled(currentUserId, skill.slug, enabled)
+                .onSuccess {
+                    showToast(if (enabled) "@${skill.slug} diaktifkan" else "@${skill.slug} dinonaktifkan")
+                }
+                .onFailure { showToast("Gagal memperbarui status keahlian") }
+        }
+    }
+
+    fun deleteSkill(skill: AgentSkillDoc) {
+        viewModelScope.launch {
+            repository.deleteSkill(currentUserId, skill.slug)
+                .onSuccess { showToast("@${skill.slug} dihapus") }
+                .onFailure { showToast("Gagal menghapus keahlian") }
+        }
+    }
+
+    fun insertSkillMention(mention: String) {
+        _uiState.update { state ->
+            val current = state.inputText
+            val updated = if (current.contains(Regex("(^|\\s)@[a-zA-Z0-9-]*$"))) {
+                applyMentionReplacement(current, mention)
+            } else if (current.isBlank()) {
+                "$mention "
+            } else {
+                "$current $mention "
+            }
+            state.copy(inputText = updated, showToolsSheet = false)
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -258,6 +399,7 @@ class MelViewModel(
             it.copy(
                 appMode = mode,
                 blobMood = if (mode == AppMode.AGENT) BlobMood.THINKING else BlobMood.IDLE,
+                showToolsSheet = if (mode == AppMode.CHAT) false else it.showToolsSheet,
                 sandbox = if (mode == AppMode.CHAT) it.sandbox.copy(visible = false) else it.sandbox
             )
         }
@@ -571,7 +713,8 @@ class MelViewModel(
                 repository.updateCredits(currentUserId, (currentCredits - cost).coerceAtLeast(0L))
             }
 
-            val shouldAutoOpenTerminal = mode == AppMode.AGENT || isCodingPrompt(effectivePrompt)
+            val terminalConnectorOn = isConnectorEnabled(AgentConnectorId.TERMINAL)
+            val shouldAutoOpenTerminal = terminalConnectorOn && (mode == AppMode.AGENT || isCodingPrompt(effectivePrompt))
             if (shouldAutoOpenTerminal) {
                 _uiState.update { current ->
                     current.copy(
@@ -694,6 +837,14 @@ class MelViewModel(
             }
         }
 
+        val extraAgentInstructions = if (mode == AppMode.AGENT) {
+            buildAgentSkillsPrompt(
+                prompt = userPrompt,
+                skills = skills.value,
+                connectors = _uiState.value.connectors
+            )
+        } else ""
+
         var durationText = ""
         try {
             val reply = aiService.streamReply(
@@ -702,6 +853,7 @@ class MelViewModel(
                 priorHistory = priorHistory,
                 userPrompt = userPrompt,
                 attachments = attachments,
+                extraSystemInstructions = extraAgentInstructions,
                 onFirstChunk = {
                     cotTimerJob?.cancel()
                     val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
@@ -893,6 +1045,10 @@ class MelViewModel(
     }
 
     fun openCodeInSandbox(language: String, code: String) {
+        if (!isConnectorEnabled(AgentConnectorId.RUNTIME_PREVIEW)) {
+            showToast("Aktifkan Mel Runtime WebView di Tools > Konektor terlebih dahulu")
+            return
+        }
         val cleanLang = language.lowercase().ifBlank { "html" }
         val fileName = fileNameForLanguage(cleanLang)
         val lines = code.lines().size

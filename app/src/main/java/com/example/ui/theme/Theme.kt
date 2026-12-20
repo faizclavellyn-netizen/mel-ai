@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -58,6 +60,7 @@ object MelTheme {
         get() = LocalMelColors.current
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MelAiTheme(
     darkTheme: Boolean,
@@ -66,7 +69,10 @@ fun MelAiTheme(
     val melColors = if (darkTheme) DarkMelColors else LightMelColors
     val m3Colors = if (darkTheme) MelDarkColorScheme else MelLightColorScheme
 
-    CompositionLocalProvider(LocalMelColors provides melColors) {
+    CompositionLocalProvider(
+        LocalMelColors provides melColors,
+        LocalRippleConfiguration provides null
+    ) {
         MaterialTheme(
             colorScheme = m3Colors,
             typography = MelTypography,

@@ -22,9 +22,14 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -110,21 +115,21 @@ import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.signOutUser
+import com.example.data.AgentConnectorId
 import com.example.data.AppMode
 import com.example.data.BannerMedia
 import com.example.data.BlobMood
 import com.example.data.ChatMessageDoc
-import com.example.data.DEFAULT_STARTERS_AGENT
-import com.example.data.DEFAULT_STARTERS_CHAT
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.PendingAttachment
 import com.example.data.ProfileMediaStore
-import com.example.data.StarterPrompt
+import com.example.data.ToolsTab
 import com.example.data.defaultUsernameFrom
 import com.example.ui.MelViewModel
 import com.example.ui.StreamState
 import com.example.ui.components.ChainOfThoughtTimeline
 import com.example.ui.components.ComposerDock
+import com.example.ui.components.CreateEditSkillDialog
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.MelBlobCanvas
@@ -135,6 +140,7 @@ import com.example.ui.components.ProfileAvatarRing
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
 import com.example.ui.components.SidebarDrawerContent
+import com.example.ui.components.ToolsFullScreenOverlay
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -158,6 +164,11 @@ fun MelChatScreen(
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val skills by viewModel.skills.collectAsStateWithLifecycle()
+
+    LaunchedEffect(context, viewModel.currentUserId) {
+        viewModel.loadConnectors(context)
+    }
 
     val colors = MelTheme.colors
     val isAgent = uiState.appMode == AppMode.AGENT
@@ -350,6 +361,10 @@ fun MelChatScreen(
     }
 
     fun speakText(raw: String) {
+        if (isAgent && !viewModel.isConnectorEnabled(AgentConnectorId.TTS_SPEAKER)) {
+            viewModel.showToast("Aktifkan Pembaca Suara (TTS) di Tools > Konektor terlebih dahulu")
+            return
+        }
         val engine = tts ?: return
         val plain = raw
             .replace(Regex("```[\\s\\S]*?```"), "cuplikan kode")
@@ -437,6 +452,24 @@ fun MelChatScreen(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedVisibility(
+                                visible = isAgent,
+                                enter = fadeIn() + scaleIn(),
+                                exit = fadeOut() + scaleOut()
+                            ) {
+                                IconButton(
+                                    onClick = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
+                                    modifier = Modifier.testTag("open_tools_button")
+                                ) {
+                                    Icon(
+                                        imageVector = MelIcons.Tools,
+                                        contentDescription = "Tools Agent",
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
                             AnimatedVisibility(
                                 visible = isAgent || uiState.sandbox.terminalLogs.size > 4,
                                 enter = fadeIn() + scaleIn(),
@@ -544,8 +577,7 @@ fun MelChatScreen(
                                     mood = uiState.blobMood,
                                     isAgentMode = isAgent,
                                     isDarkMode = colors.isDark,
-                                    onBlobClick = { viewModel.triggerHappyBlob() },
-                                    onStarterClick = { starter -> viewModel.sendOrStop(starter.prompt) }
+                                    onBlobClick = { viewModel.triggerHappyBlob() }
                                 )
                             } else {
                                 ActiveChatThread(
@@ -608,6 +640,9 @@ fun MelChatScreen(
                         isGenerating = uiState.streamState !is StreamState.Idle,
                         isRecordingVoice = uiState.isRecordingVoice,
                         showModeSwitcher = showEmptyHero,
+                        agentSkills = skills,
+                        onOpenCreateSkill = { viewModel.openCreateSkillDialog() },
+                        onOpenTools = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
                         onInputChange = { viewModel.onInputChange(it) },
                         onModeChange = { viewModel.setAppMode(it) },
                         onModelChange = { viewModel.setModelMode(it) },
@@ -626,12 +661,20 @@ fun MelChatScreen(
                             )
                         },
                         onPickFile = {
-                            fileLauncher.launch(
-                                arrayOf("text/*", "application/json", "application/xml", "text/csv", "text/markdown")
-                            )
+                            if (isAgent && !viewModel.isConnectorEnabled(AgentConnectorId.DOC_ATTACH)) {
+                                viewModel.showToast("Aktifkan Lampiran Dokumen di Tools > Konektor terlebih dahulu")
+                            } else {
+                                fileLauncher.launch(
+                                    arrayOf("text/*", "application/json", "application/xml", "text/csv", "text/markdown")
+                                )
+                            }
                         },
                         onRemoveAttachment = { viewModel.removeAttachment(it) },
                         onVoiceClick = {
+                            if (isAgent && !viewModel.isConnectorEnabled(AgentConnectorId.VOICE_DICTATION)) {
+                                viewModel.showToast("Aktifkan Dikte Suara di Tools > Konektor terlebih dahulu")
+                                return@ComposerDock
+                            }
                             if (uiState.isRecordingVoice) {
                                 speechRecognizer?.stopListening()
                                 viewModel.setVoiceRecording(false)
@@ -671,6 +714,7 @@ fun MelChatScreen(
                     onDeleteConversation = { viewModel.deleteConversation(it) },
                     onToggleTheme = { viewModel.toggleTheme() },
                     onOpenProfile = { showProfileSheet = true },
+                    onOpenTools = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -717,6 +761,10 @@ fun MelChatScreen(
                             onOpenProfile = {
                                 scope.launch { drawerState.close() }
                                 showProfileSheet = true
+                            },
+                            onOpenTools = {
+                                scope.launch { drawerState.close() }
+                                viewModel.openToolsSheet(ToolsTab.EXPLORE)
                             },
                             onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
@@ -809,6 +857,32 @@ fun MelChatScreen(
             onDismiss = { viewModel.closeSandbox() }
         )
     }
+
+    if (uiState.showToolsSheet && isAgent) {
+        ToolsFullScreenOverlay(
+            installedSkills = skills,
+            connectors = uiState.connectors,
+            initialTab = uiState.toolsInitialTab,
+            onInstallPreset = { viewModel.installPresetSkill(it) },
+            onToggleSkill = { skill, enabled -> viewModel.toggleSkill(skill, enabled) },
+            onDeleteSkill = { viewModel.deleteSkill(it) },
+            onEditSkill = { viewModel.openCreateSkillDialog(it) },
+            onOpenCreateSkill = { viewModel.openCreateSkillDialog() },
+            onUseSkillMention = { mention -> viewModel.insertSkillMention(mention) },
+            onToggleConnector = { id, enabled -> viewModel.toggleConnector(context, id, enabled) },
+            onDismiss = { viewModel.closeToolsSheet() }
+        )
+    }
+
+    if (uiState.showCreateSkillDialog) {
+        CreateEditSkillDialog(
+            editingSkill = uiState.editingSkill,
+            onSave = { slug, title, desc, instr, category ->
+                viewModel.saveCustomSkill(slug, title, desc, instr, category)
+            },
+            onDismiss = { viewModel.closeCreateSkillDialog() }
+        )
+    }
 }
 
 @Composable
@@ -816,16 +890,24 @@ private fun HeroEmptyStage(
     mood: BlobMood,
     isAgentMode: Boolean,
     isDarkMode: Boolean,
-    onBlobClick: () -> Unit,
-    onStarterClick: (StarterPrompt) -> Unit
+    onBlobClick: () -> Unit
 ) {
     val colors = MelTheme.colors
-    val starters = if (isAgentMode) DEFAULT_STARTERS_AGENT else DEFAULT_STARTERS_CHAT
+    val greetingInfinite = rememberInfiniteTransition(label = "greetingFade")
+    val breathingAlpha by greetingInfinite.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "greetingAlpha"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -833,72 +915,35 @@ private fun HeroEmptyStage(
             mood = mood,
             isAgentMode = isAgentMode,
             isDarkMode = isDarkMode,
-            size = 224.dp,
+            size = 228.dp,
             onClick = onBlobClick
         )
 
-        Text(
-            text = if (isAgentMode) "Apa yang ingin dibangun Mel Agent hari ini?" else "Haii, Ada yang bisa Mel bantu Hari Ini?",
-            style = TextStyle(
-                fontFamily = NewsreaderFontFamily,
-                fontSize = 26.sp,
-                lineHeight = 32.sp,
-                color = colors.textPrimary,
-                letterSpacing = (-0.4).sp
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .widthIn(max = 360.dp)
-                .padding(horizontal = 8.dp)
-        )
+        Spacer(Modifier.height(8.dp))
 
-        Spacer(Modifier.height(22.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            starters.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { starter ->
-                        Surface(
-                            onClick = { onStarterClick(starter) },
-                            shape = RoundedCornerShape(18.dp),
-                            color = colors.glassSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(1.dp, colors.borderHairline, RoundedCornerShape(18.dp))
-                                .testTag("starter_card")
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                Text(
-                                    text = starter.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.textPrimary,
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = starter.subtitle,
-                                    fontSize = 11.5.sp,
-                                    color = colors.textMuted,
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    maxLines = 2,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        AnimatedContent(
+            targetState = isAgentMode,
+            transitionSpec = {
+                fadeIn(tween(420, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(260, easing = FastOutSlowInEasing))
+            },
+            label = "greetingModeFade"
+        ) { agent ->
+            Text(
+                text = if (agent) "Apa yang ingin dibangun Mel Agent hari ini?" else "Haii, Ada yang bisa Mel bantu Hari Ini?",
+                style = TextStyle(
+                    fontFamily = NewsreaderFontFamily,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    color = colors.textPrimary,
+                    letterSpacing = (-0.4).sp
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .padding(horizontal = 8.dp)
+                    .graphicsLayer { alpha = breathingAlpha }
+            )
         }
     }
 }

@@ -163,11 +163,27 @@ class MelAiService {
         priorHistory: List<ChatMessageDoc>,
         userPrompt: String,
         attachments: List<PendingAttachment>,
+        extraSystemInstructions: String = "",
         onFirstChunk: () -> Unit,
         onTextUpdate: (String) -> Unit
     ): String {
-        val primary = primaryModelFor(appMode, modelMode)
-        val fallback = fallbackModelFor(appMode)
+        val cleanExtra = extraSystemInstructions.trim()
+        val useDynamicAgentPrompt = appMode == AppMode.AGENT && cleanExtra.isNotEmpty()
+        val primary = if (useDynamicAgentPrompt) {
+            val (modelId, level) = when (modelMode) {
+                MelModelMode.MEL_4_QUANTUM -> "gemini-4-hydrogen" to ThinkingLevel.LOW
+                MelModelMode.MEL_35_QUANTUM -> "gemini-3.8-flash" to ThinkingLevel.LOW
+                MelModelMode.MEL_3_LYRIA -> "gemini-3.5-flash-lite" to ThinkingLevel.MINIMAL
+            }
+            buildModel(modelId, level, "$SYSTEM_PROMPT_AGENT\n\n$cleanExtra")
+        } else {
+            primaryModelFor(appMode, modelMode)
+        }
+        val fallback = if (useDynamicAgentPrompt) {
+            buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, "$SYSTEM_PROMPT_AGENT\n\n$cleanExtra")
+        } else {
+            fallbackModelFor(appMode)
+        }
 
         val historyContents: List<Content> = priorHistory
             .filter { it.text.isNotBlank() }

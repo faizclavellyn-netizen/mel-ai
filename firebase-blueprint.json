@@ -194,6 +194,24 @@
         }
       },
       "required": ["userId", "role", "text", "modelName", "liked", "seq", "createdAt", "updatedAt"]
+    },
+    "AgentSkill": {
+      "title": "AgentSkill",
+      "description": "Custom or installed Agent Tools skill with reusable instructions invoked via @slug.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the skill owner." },
+        "slug": { "type": "string", "description": "Lowercase hyphenated handle used in @slug mentions." },
+        "title": { "type": "string", "description": "Human-readable skill title." },
+        "description": { "type": "string", "description": "Short summary of what the skill does." },
+        "instructions": { "type": "string", "description": "System prompt instructions applied when active or mentioned." },
+        "category": { "type": "string", "description": "Display category label." },
+        "enabled": { "type": "boolean", "description": "Whether the skill is active for Agent mode." },
+        "isPreset": { "type": "boolean", "description": "Whether the skill originated from bundled presets." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
+      },
+      "required": ["userId", "slug", "title", "description", "instructions", "category", "enabled", "isPreset", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -212,6 +230,10 @@
     "/users/{userId}/conversations/{convId}/messages/{msgId}": {
       "schema": { "$ref": "ChatMessage" },
       "description": "Ordered message items belonging to a conversation thread."
+    },
+    "/users/{userId}/skills/{skillId}": {
+      "schema": { "$ref": "AgentSkill" },
+      "description": "User-owned Agent Tools skills and custom instructions."
     }
   }
 }
