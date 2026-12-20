@@ -212,6 +212,88 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
       },
       "required": ["userId", "slug", "title", "description", "instructions", "category", "enabled", "isPreset", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII user directory profile for MelChat discovery, follows, and status notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "username": { "type": "string", "description": "Public @handle without leading @." },
+        "bio": { "type": "string", "description": "Short public bio." },
+        "photoUrl": { "type": "string", "description": "Optional public HTTPS avatar URL." },
+        "noteText": { "type": "string", "description": "Optional short status note (max 80 chars)." },
+        "isDev": { "type": "boolean", "description": "Verified developer badge flag." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when updated." }
+      },
+      "required": ["userId", "displayName", "username", "bio", "isDev", "updatedAt"]
+    },
+    "FollowRelation": {
+      "title": "FollowRelation",
+      "description": "Directed follow edge between two MelChat users.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "description": "UID of the user following." },
+        "targetId": { "type": "string", "description": "UID of the user being followed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." }
+      },
+      "required": ["followerId", "targetId", "createdAt"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "1-on-1 MelChat direct message conversation header.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array", "description": "Sorted list of 2 Firebase Auth UIDs." },
+        "lastSenderId": { "type": "string", "description": "UID of the latest message sender." },
+        "lastMessageText": { "type": "string", "description": "Short snippet of the latest message." },
+        "lastMessageType": { "type": "string", "enum": ["text", "skill"], "description": "Type of latest message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when updated." }
+      },
+      "required": ["participantIds", "lastSenderId", "lastMessageText", "lastMessageType", "createdAt", "updatedAt"]
+    },
+    "DmMessage": {
+      "title": "DmMessage",
+      "description": "A single text or shared @skill message inside a MelChat DM thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "UID of the message sender." },
+        "participantIds": { "type": "array", "description": "Denormalized pair of participant UIDs." },
+        "text": { "type": "string", "description": "Message body." },
+        "messageType": { "type": "string", "enum": ["text", "skill"], "description": "Plain text or shared skill card." },
+        "skillSlug": { "type": "string", "description": "Optional shared skill slug." },
+        "skillTitle": { "type": "string", "description": "Optional shared skill title." },
+        "skillDescription": { "type": "string", "description": "Optional shared skill summary." },
+        "skillInstructions": { "type": "string", "description": "Optional shared skill prompt instructions." },
+        "seq": { "type": "integer", "description": "Client monotonic sequence millis for sorting." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." }
+      },
+      "required": ["senderId", "participantIds", "text", "messageType", "seq", "createdAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Owner-private record of a blocked MelChat user.",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string", "description": "UID of the blocked user." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when blocked." }
+      },
+      "required": ["blockedUid", "createdAt"]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "Write-only moderation report submitted by a MelChat user.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "description": "UID of the reporting user." },
+        "targetUid": { "type": "string", "description": "UID of the reported user." },
+        "reason": { "type": "string", "description": "Short reason describing the report." },
+        "threadId": { "type": "string", "description": "Optional related DM thread ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when submitted." }
+      },
+      "required": ["reporterId", "targetUid", "reason", "createdAt"]
     }
   },
   "firestore": {
@@ -234,6 +316,30 @@
     "/users/{userId}/skills/{skillId}": {
       "schema": { "$ref": "AgentSkill" },
       "description": "User-owned Agent Tools skills and custom instructions."
+    },
+    "/users/{userId}/blockedUsers/{blockedUid}": {
+      "schema": { "$ref": "BlockedUser" },
+      "description": "Owner-private list of users blocked in MelChat."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "PublicProfile" },
+      "description": "Public non-PII user profiles searchable in MelChat."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "FollowRelation" },
+      "description": "Follow relationships between MelChat users."
+    },
+    "/dmThreads/{threadId}": {
+      "schema": { "$ref": "DmThread" },
+      "description": "1-on-1 MelChat DM thread metadata."
+    },
+    "/dmThreads/{threadId}/messages/{msgId}": {
+      "schema": { "$ref": "DmMessage" },
+      "description": "Messages belonging to a 1-on-1 MelChat DM thread."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "UserReport" },
+      "description": "Write-only user safety reports for moderation."
     }
   }
 }

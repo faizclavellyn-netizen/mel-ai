@@ -114,6 +114,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
 import com.example.core.signOutUser
 import com.example.data.AgentConnectorId
 import com.example.data.AppMode
@@ -121,10 +125,12 @@ import com.example.data.BannerMedia
 import com.example.data.BlobMood
 import com.example.data.ChatMessageDoc
 import com.example.data.MAX_MEL_CREDITS
+import com.example.data.MelChatRepository
 import com.example.data.PendingAttachment
 import com.example.data.ProfileMediaStore
 import com.example.data.ToolsTab
 import com.example.data.defaultUsernameFrom
+import com.example.ui.MelChatSocialViewModel
 import com.example.ui.MelViewModel
 import com.example.ui.StreamState
 import com.example.ui.components.ChainOfThoughtTimeline
@@ -133,6 +139,7 @@ import com.example.ui.components.CreateEditSkillDialog
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.MelBlobCanvas
+import com.example.ui.components.MelChatSocialOverlay
 import com.example.ui.components.MelIcons
 import com.example.ui.components.MelMiniBlobAvatar
 import com.example.ui.components.OnboardingConsentDialog
@@ -148,6 +155,9 @@ import com.example.ui.theme.MelTheme
 import com.example.ui.theme.MelViolet
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
@@ -174,6 +184,24 @@ fun MelChatScreen(
     val isAgent = uiState.appMode == AppMode.AGENT
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showProfileSheet by remember { mutableStateOf(false) }
+    var showMelChatOverlay by remember { mutableStateOf(false) }
+
+    val socialViewModel: MelChatSocialViewModel = viewModel(
+        key = "melchat_${viewModel.currentUserId}",
+        factory = viewModelFactory {
+            initializer {
+                val dbId = context.applicationContext.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                MelChatSocialViewModel(
+                    repository = MelChatRepository(db, Firebase.auth),
+                    currentUserId = viewModel.currentUserId
+                )
+            }
+        }
+    )
+    val myGooglePhotoUrl = remember(viewModel.currentUserId) {
+        Firebase.auth.currentUser?.photoUrl?.toString()
+    }
 
     // Locally persisted custom profile avatar & banner (image or video, zero-permission Photo Picker)
     var avatarBitmap by remember(viewModel.currentUserId) {
@@ -223,6 +251,18 @@ fun MelChatScreen(
     val effectiveBio = profile?.bio.orEmpty()
     val effectiveCredits = profile?.credits ?: MAX_MEL_CREDITS
     val showOnboarding = profile != null && profile?.onboardingCompleted == false
+
+    LaunchedEffect(effectiveDisplayName, effectiveUsername, effectiveBio, myGooglePhotoUrl, isDevAccount) {
+        if (profile != null) {
+            socialViewModel.syncMyProfile(
+                displayName = effectiveDisplayName,
+                username = effectiveUsername,
+                bio = effectiveBio,
+                photoUrl = myGooglePhotoUrl,
+                isDev = isDevAccount
+            )
+        }
+    }
 
     // Text-to-Speech (id-ID)
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -489,6 +529,18 @@ fun MelChatScreen(
                             }
 
                             IconButton(
+                                onClick = { showMelChatOverlay = true },
+                                modifier = Modifier.testTag("top_melchat_button")
+                            ) {
+                                Icon(
+                                    imageVector = MelIcons.Users,
+                                    contentDescription = "Buka MelChat sosial",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            IconButton(
                                 onClick = { viewModel.startNewChat() },
                                 modifier = Modifier.testTag("top_new_chat_button")
                             ) {
@@ -715,6 +767,7 @@ fun MelChatScreen(
                     onToggleTheme = { viewModel.toggleTheme() },
                     onOpenProfile = { showProfileSheet = true },
                     onOpenTools = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
+                    onOpenMelChat = { showMelChatOverlay = true },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -765,6 +818,10 @@ fun MelChatScreen(
                             onOpenTools = {
                                 scope.launch { drawerState.close() }
                                 viewModel.openToolsSheet(ToolsTab.EXPLORE)
+                            },
+                            onOpenMelChat = {
+                                scope.launch { drawerState.close() }
+                                showMelChatOverlay = true
                             },
                             onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
@@ -881,6 +938,29 @@ fun MelChatScreen(
                 viewModel.saveCustomSkill(slug, title, desc, instr, category)
             },
             onDismiss = { viewModel.closeCreateSkillDialog() }
+        )
+    }
+
+    if (showMelChatOverlay) {
+        MelChatSocialOverlay(
+            socialViewModel = socialViewModel,
+            myDisplayName = effectiveDisplayName,
+            myUsername = effectiveUsername,
+            myBio = effectiveBio,
+            myPhotoUrl = myGooglePhotoUrl,
+            myAvatarBitmap = avatarBitmap,
+            isDevAccount = isDevAccount,
+            mySkills = skills,
+            onInstallSharedSkill = { msg ->
+                viewModel.installSharedSkill(
+                    slug = msg.skillSlug,
+                    title = msg.skillTitle,
+                    description = msg.skillDescription,
+                    instructions = msg.skillInstructions
+                )
+                socialViewModel.showToast("@${msg.skillSlug} dipasang ke Tools")
+            },
+            onDismiss = { showMelChatOverlay = false }
         )
     }
 }

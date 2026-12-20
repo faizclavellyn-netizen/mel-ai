@@ -1,0 +1,444 @@
+package com.example.data
+
+import com.example.core.OperationType
+import com.example.core.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class MelChatRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+
+    private fun publicProfilesCol() = db.collection("publicProfiles")
+    private fun followsCol() = db.collection("follows")
+    private fun dmThreadsCol() = db.collection("dmThreads")
+    private fun blockedCol(uid: String) = db.collection("users").document(uid).collection("blockedUsers")
+    private fun reportsCol() = db.collection("reports")
+
+    suspend fun syncMyPublicProfile(
+        userId: String,
+        displayName: String,
+        username: String,
+        bio: String,
+        photoUrl: String?,
+        isDev: Boolean
+    ): Result<Unit> {
+        val path = "publicProfiles/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+            val safeUsername = normalizeUsername(username).take(32)
+            val safeBio = bio.trim().take(200)
+            val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val ref = publicProfilesCol().document(uid)
+            val payload = buildMap<String, Any> {
+                put("userId", uid)
+                put("displayName", safeName)
+                put("username", safeUsername)
+                put("bio", safeBio)
+                if (safePhoto.isNotEmpty()) put("photoUrl", safePhoto)
+                put("isDev", isDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            ref.set(payload, SetOptions.merge()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMyNote(
+        userId: String,
+        noteText: String,
+        displayName: String,
+        username: String,
+        bio: String,
+        photoUrl: String?,
+        isDev: Boolean
+    ): Result<Unit> {
+        val path = "publicProfiles/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+            val safeUsername = normalizeUsername(username).take(32)
+            val safeBio = bio.trim().take(200)
+            val safeNote = noteText.trim().take(80)
+            val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val payload = buildMap<String, Any> {
+                put("userId", uid)
+                put("displayName", safeName)
+                put("username", safeUsername)
+                put("bio", safeBio)
+                if (safePhoto.isNotEmpty()) put("photoUrl", safePhoto)
+                put("noteText", safeNote)
+                put("isDev", isDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            publicProfilesCol().document(uid).set(payload, SetOptions.merge()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observePublicProfiles(): Flow<List<PublicProfileDoc>> = flow {
+        emitAll(
+            publicProfilesCol()
+                .limit(60)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        PublicProfileDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "publicProfiles")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeMyFollowing(userId: String): Flow<List<FollowDoc>> = flow {
+        emitAll(
+            followsCol()
+                .whereEqualTo("followerId", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FollowDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "follows")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeMyFollowers(userId: String): Flow<List<FollowDoc>> = flow {
+        emitAll(
+            followsCol()
+                .whereEqualTo("targetId", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FollowDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "follows")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun followUser(myUid: String, targetUid: String): Result<Unit> {
+        val docId = followDocIdFor(myUid, targetUid)
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && targetUid.isNotBlank() && targetUid != uid)
+            followsCol().document(docId).set(
+                mapOf(
+                    "followerId" to uid,
+                    "targetId" to targetUid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "follows/$docId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unfollowUser(myUid: String, targetUid: String): Result<Unit> {
+        val docId = followDocIdFor(myUid, targetUid)
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid)
+            followsCol().document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "follows/$docId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeBlockedUsers(userId: String): Flow<Set<String>> = flow {
+        emitAll(
+            blockedCol(userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { it.getString("blockedUid") ?: it.id }.toSet()
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "users/$userId/blockedUsers")
+                    emit(emptySet())
+                }
+        )
+    }
+
+    suspend fun blockUser(myUid: String, targetUid: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && targetUid.isNotBlank() && targetUid != uid)
+            blockedCol(uid).document(targetUid).set(
+                mapOf(
+                    "blockedUid" to targetUid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            // Also unfollow when blocking
+            runCatching { followsCol().document(followDocIdFor(uid, targetUid)).delete().await() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "users/$myUid/blockedUsers/$targetUid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unblockUser(myUid: String, targetUid: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid)
+            blockedCol(uid).document(targetUid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$myUid/blockedUsers/$targetUid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reportUser(
+        myUid: String,
+        targetUid: String,
+        reason: String,
+        threadId: String? = null
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && targetUid.isNotBlank() && targetUid != uid)
+            val safeReason = reason.trim().take(300)
+            if (safeReason.length < 3) {
+                return Result.failure(IllegalArgumentException("Alasan laporan minimal 3 karakter."))
+            }
+            val payload = buildMap<String, Any> {
+                put("reporterId", uid)
+                put("targetUid", targetUid)
+                put("reason", safeReason)
+                if (!threadId.isNullOrBlank()) put("threadId", threadId.take(260))
+                put("createdAt", FieldValue.serverTimestamp())
+            }
+            reportsCol().document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "reports")
+            Result.failure(e)
+        }
+    }
+
+    // Query with whereArrayContains only (no composite index needed) and sort client-side.
+    fun observeDmThreads(userId: String): Flow<List<DmThreadDoc>> = flow {
+        emitAll(
+            dmThreadsCol()
+                .whereArrayContains("participantIds", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DmThreadDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "dmThreads")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    // Query with whereArrayContains only (no composite index needed) and sort client-side by seq.
+    fun observeDmMessages(threadId: String, userId: String): Flow<List<DmMessageDoc>> = flow {
+        emitAll(
+            dmThreadsCol()
+                .document(threadId)
+                .collection("messages")
+                .whereArrayContains("participantIds", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DmMessageDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.seq }
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "dmThreads/$threadId/messages")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun sendDmText(
+        myUid: String,
+        peerUid: String,
+        rawText: String
+    ): Result<Unit> {
+        val text = rawText.trim().take(4000)
+        if (text.isEmpty()) return Result.success(Unit)
+        return sendDmInternal(
+            myUid = myUid,
+            peerUid = peerUid,
+            text = text,
+            messageType = "text",
+            previewText = text.replace("\n", " ").take(180),
+            skill = null
+        )
+    }
+
+    suspend fun sendSharedSkill(
+        myUid: String,
+        peerUid: String,
+        skill: AgentSkillDoc
+    ): Result<Unit> {
+        val intro = "Membagikan keahlian @${skill.slug}: ${skill.title}".take(240)
+        return sendDmInternal(
+            myUid = myUid,
+            peerUid = peerUid,
+            text = intro,
+            messageType = "skill",
+            previewText = "Keahlian @${skill.slug}".take(180),
+            skill = skill
+        )
+    }
+
+    private suspend fun sendDmInternal(
+        myUid: String,
+        peerUid: String,
+        text: String,
+        messageType: String,
+        previewText: String,
+        skill: AgentSkillDoc?
+    ): Result<Unit> {
+        val threadId = dmThreadIdFor(myUid, peerUid)
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && peerUid.isNotBlank() && peerUid != uid)
+            val pair = dmParticipantsFor(uid, peerUid)
+            val threadRef = dmThreadsCol().document(threadId)
+            val msgRef = threadRef.collection("messages").document()
+            val seq = System.currentTimeMillis()
+
+            val msgPayload = buildMap<String, Any> {
+                put("senderId", uid)
+                put("participantIds", pair)
+                put("text", text.take(4000))
+                put("messageType", messageType)
+                if (skill != null) {
+                    put("skillSlug", sanitizeSkillSlug(skill.slug).take(40))
+                    put("skillTitle", skill.title.trim().take(80))
+                    put("skillDescription", skill.description.trim().take(240))
+                    put("skillInstructions", skill.instructions.trim().take(4000))
+                }
+                put("seq", seq)
+                put("createdAt", FieldValue.serverTimestamp())
+            }
+
+            // Ensure thread header exists or update metadata cleanly, then write message.
+            val threadSnap = runCatching { threadRef.get().await() }.getOrNull()
+            val batch = db.batch()
+            if (threadSnap != null && threadSnap.exists()) {
+                batch.update(
+                    threadRef,
+                    mapOf(
+                        "lastSenderId" to uid,
+                        "lastMessageText" to previewText.take(240),
+                        "lastMessageType" to messageType,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.set(
+                    threadRef,
+                    mapOf(
+                        "participantIds" to pair,
+                        "lastSenderId" to uid,
+                        "lastMessageText" to previewText.take(240),
+                        "lastMessageType" to messageType,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.set(msgRef, msgPayload)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "dmThreads/$threadId")
+            Result.failure(e)
+        }
+    }
+}

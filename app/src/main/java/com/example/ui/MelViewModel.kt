@@ -240,6 +240,28 @@ class MelViewModel(
         }
     }
 
+    fun installSharedSkill(
+        slug: String,
+        title: String,
+        description: String,
+        instructions: String
+    ) {
+        viewModelScope.launch {
+            repository.saveSkill(
+                userId = currentUserId,
+                slug = slug,
+                title = title,
+                description = description,
+                instructions = instructions,
+                category = "MelChat",
+                enabled = true,
+                isPreset = false
+            )
+                .onSuccess { showToast("@$slug dipasang ke Tools") }
+                .onFailure { err -> showToast(err.message ?: "Gagal memasang keahlian") }
+        }
+    }
+
     fun saveCustomSkill(
         slug: String,
         title: String,
@@ -1001,13 +1023,21 @@ class MelViewModel(
         } catch (e: Exception) {
             cotTimerJob?.cancel()
             Log.e(VM_TAG, "AI generation failed", e)
-            if (isCodingTask) appendTerminalLog("× Gagal: ${e.localizedMessage ?: "error runtime"}", TerminalLineKind.MUTED)
+            val rawMessage = e.localizedMessage.orEmpty()
+            val friendlyMessage = if (rawMessage.contains("app check", ignoreCase = true) ||
+                rawMessage.contains("attestation", ignoreCase = true)
+            ) {
+                "Token Firebase App Check tidak valid. Coba tutup & buka ulang aplikasi. Jika memakai APK rilis GitHub, pastikan SHA-1/SHA-256 keystore rilis & reCAPTCHA Enterprise sudah terdaftar di Firebase Console."
+            } else {
+                rawMessage.ifBlank { "Gagal menghubungi layanan AI." }
+            }
+            if (isCodingTask) appendTerminalLog("× Gagal: $friendlyMessage", TerminalLineKind.MUTED)
             _uiState.update {
                 it.copy(
                     streamState = StreamState.Idle,
                     blobMood = BlobMood.IDLE,
                     sandbox = it.sandbox.copy(isRunning = false),
-                    errorBanner = e.localizedMessage ?: "Gagal menghubungi layanan AI."
+                    errorBanner = friendlyMessage
                 )
             }
         }

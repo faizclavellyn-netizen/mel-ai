@@ -291,6 +291,189 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(skillId);
       }
+
+      // /users/{userId}/blockedUsers/{blockedUid}
+      match /blockedUsers/{blockedUid} {
+        allow get: if isOwner(userId) && isValidId(blockedUid);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(blockedUid) &&
+                         blockedUid != userId &&
+                         incoming().keys().hasAll(['blockedUid', 'createdAt']) &&
+                         incoming().keys().hasOnly(['blockedUid', 'createdAt']) &&
+                         incoming().blockedUid == blockedUid &&
+                         incoming().createdAt <= request.time;
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(blockedUid);
+      }
+    }
+
+    // MelChat public non-PII profile validation
+    function isValidPublicProfile(data, profileUid) {
+      return data.userId is string &&
+             data.userId == profileUid &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 120 &&
+             data.username is string &&
+             data.username.size() <= 32 &&
+             data.bio is string &&
+             data.bio.size() <= 200 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('noteText' in data) || (data.noteText is string && data.noteText.size() <= 80)) &&
+             data.isDev is bool &&
+             (data.isDev == false || isDevAuth()) &&
+             data.updatedAt is timestamp;
+    }
+
+    // /publicProfiles/{userId} - public non-PII profiles searchable inside MelChat
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'username', 'bio', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'isDev', 'updatedAt']) &&
+                       incoming().updatedAt <= request.time &&
+                       isValidPublicProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'isDev', 'updatedAt']) &&
+                       incoming().userId == existing().userId &&
+                       incoming().updatedAt <= request.time &&
+                       isValidPublicProfile(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // /follows/{followId} where followId == "{followerId}_{targetId}"
+    match /follows/{followId} {
+      allow get: if isSignedIn() && isValidId(followId);
+      allow list: if isSignedIn() &&
+                     (resource.data.followerId == request.auth.uid || resource.data.targetId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(followId) &&
+                       incoming().keys().hasAll(['followerId', 'targetId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['followerId', 'targetId', 'createdAt']) &&
+                       incoming().followerId is string &&
+                       incoming().targetId is string &&
+                       incoming().followerId == request.auth.uid &&
+                       incoming().targetId != request.auth.uid &&
+                       followId == incoming().followerId + '_' + incoming().targetId &&
+                       incoming().createdAt <= request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(followId) &&
+                       existing().followerId == request.auth.uid;
+    }
+
+    function isValidParticipantPair(pair) {
+      return pair is list &&
+             pair.size() == 2 &&
+             pair[0] is string &&
+             pair[1] is string &&
+             pair[0] != pair[1] &&
+             request.auth.uid in pair;
+    }
+
+    function isValidDmThread(data) {
+      return isValidParticipantPair(data.participantIds) &&
+             data.lastSenderId is string &&
+             data.lastSenderId == request.auth.uid &&
+             data.lastMessageText is string &&
+             data.lastMessageText.size() <= 240 &&
+             data.lastMessageType in ['text', 'skill'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidDmMessage(data) {
+      return data.senderId is string &&
+             data.senderId == request.auth.uid &&
+             isValidParticipantPair(data.participantIds) &&
+             data.text is string &&
+             data.text.size() <= 4000 &&
+             data.messageType in ['text', 'skill'] &&
+             data.seq is int &&
+             data.seq >= 0 &&
+             (!('skillSlug' in data) || (data.skillSlug is string && data.skillSlug.size() <= 40)) &&
+             (!('skillTitle' in data) || (data.skillTitle is string && data.skillTitle.size() <= 80)) &&
+             (!('skillDescription' in data) || (data.skillDescription is string && data.skillDescription.size() <= 240)) &&
+             (!('skillInstructions' in data) || (data.skillInstructions is string && data.skillInstructions.size() <= 4000)) &&
+             data.createdAt is timestamp;
+    }
+
+    // /dmThreads/{threadId}
+    match /dmThreads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) && request.auth.uid in resource.data.participantIds;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+      allow create: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       incoming().keys().hasAll(['participantIds', 'lastSenderId', 'lastMessageText', 'lastMessageType', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantIds', 'lastSenderId', 'lastMessageText', 'lastMessageType', 'createdAt', 'updatedAt']) &&
+                       isValidDmThread(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       request.auth.uid in existing().participantIds &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt <= request.time &&
+                       isValidDmThread(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastSenderId', 'lastMessageText', 'lastMessageType', 'updatedAt']);
+
+      allow delete: if false;
+
+      // /dmThreads/{threadId}/messages/{msgId}
+      match /messages/{msgId} {
+        allow get: if isSignedIn() && isValidId(threadId) && isValidId(msgId) && request.auth.uid in resource.data.participantIds;
+        allow list: if isSignedIn() && isValidId(threadId) && request.auth.uid in resource.data.participantIds;
+
+        allow create: if isSignedIn() &&
+                         isValidId(threadId) &&
+                         isValidId(msgId) &&
+                         incoming().keys().hasAll(['senderId', 'participantIds', 'text', 'messageType', 'seq', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'participantIds', 'text', 'messageType', 'skillSlug', 'skillTitle', 'skillDescription', 'skillInstructions', 'seq', 'createdAt']) &&
+                         isValidDmMessage(incoming()) &&
+                         incoming().createdAt <= request.time;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(threadId) &&
+                         isValidId(msgId) &&
+                         existing().senderId == request.auth.uid;
+      }
+    }
+
+    // /reports/{reportId} - write-only moderation reports
+    match /reports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll(['reporterId', 'targetUid', 'reason', 'createdAt']) &&
+                       incoming().keys().hasOnly(['reporterId', 'targetUid', 'reason', 'threadId', 'createdAt']) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().targetUid is string &&
+                       incoming().targetUid.size() >= 1 &&
+                       incoming().targetUid.size() <= 128 &&
+                       incoming().targetUid != request.auth.uid &&
+                       incoming().reason is string &&
+                       incoming().reason.size() >= 3 &&
+                       incoming().reason.size() <= 300 &&
+                       (!('threadId' in incoming()) || (incoming().threadId is string && incoming().threadId.size() <= 260)) &&
+                       incoming().createdAt <= request.time;
     }
   }
 }

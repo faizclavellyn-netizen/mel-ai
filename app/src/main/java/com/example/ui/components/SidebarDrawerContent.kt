@@ -92,6 +92,7 @@ fun SidebarDrawerContent(
     onToggleTheme: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenTools: () -> Unit = {},
+    onOpenMelChat: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -224,6 +225,46 @@ fun SidebarDrawerContent(
         }
 
         Spacer(Modifier.height(10.dp))
+
+        // MelChat Social Entry (available in both Percakapan & Agent modes)
+        Surface(
+            onClick = onOpenMelChat,
+            shape = CircleShape,
+            color = colors.glassSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, colors.borderHairline, CircleShape)
+                .testTag("sidebar_melchat_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = MelIcons.Users,
+                    contentDescription = "MelChat",
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "MelChat",
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Sosial",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = colors.textMuted
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         // Agent-only Tools Pill (matches reference sidebar highlight)
         if (isAgentMode) {

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelTheme
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -52,6 +53,7 @@ fun ProfileAvatarRing(
     ringWidth: Dp = 2.dp,
     fontSize: TextUnit = 11.sp,
     contentDescription: String = "Foto profil",
+    photoUrl: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = MelTheme.colors.isDark
@@ -128,6 +130,13 @@ fun ProfileAvatarRing(
             if (avatarBitmap != null) {
                 Image(
                     bitmap = avatarBitmap.asImageBitmap(),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (!photoUrl.isNullOrBlank() && photoUrl.startsWith("https://")) {
+                AsyncImage(
+                    model = photoUrl,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

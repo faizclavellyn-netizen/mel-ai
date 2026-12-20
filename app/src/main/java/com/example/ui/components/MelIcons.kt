@@ -471,4 +471,78 @@ object MelIcons {
             }
         }
     }
+
+    /** Two users silhouette for MelChat social */
+    val Users: ImageVector by lazy {
+        strokeIcon("MelUsers") {
+            strokePath(1.75f) {
+                moveTo(12.2f, 8.2f)
+                curveTo(12.2f, 10.08f, 10.68f, 11.6f, 8.8f, 11.6f)
+                curveTo(6.92f, 11.6f, 5.4f, 10.08f, 5.4f, 8.2f)
+                curveTo(5.4f, 6.32f, 6.92f, 4.8f, 8.8f, 4.8f)
+                curveTo(10.68f, 4.8f, 12.2f, 6.32f, 12.2f, 8.2f); close()
+                moveTo(2.8f, 19.2f)
+                curveTo(2.8f, 15.9f, 5.4f, 14f, 8.8f, 14f)
+                curveTo(12.2f, 14f, 14.8f, 15.9f, 14.8f, 19.2f)
+            }
+            strokePath(1.7f) {
+                moveTo(15.5f, 5.2f)
+                curveTo(17.1f, 5.6f, 18.2f, 6.8f, 18.2f, 8.3f)
+                curveTo(18.2f, 9.8f, 17.1f, 11f, 15.5f, 11.4f)
+                moveTo(17.2f, 14.3f)
+                curveTo(19.6f, 14.8f, 21.2f, 16.5f, 21.2f, 19.2f)
+            }
+        }
+    }
+
+    /** Crisp paper-plane send icon for DMs */
+    val SendPlane: ImageVector by lazy {
+        strokeIcon("MelSendPlane") {
+            strokePath(1.8f) {
+                moveTo(20.5f, 3.8f); lineTo(10.2f, 14.1f)
+                moveTo(20.5f, 3.8f); lineTo(14.1f, 20.5f); lineTo(10.2f, 14.1f); lineTo(3.5f, 10.2f); close()
+            }
+        }
+    }
+
+    /** Minimal vertical 3-dot menu */
+    val MoreVertical: ImageVector by lazy {
+        strokeIcon("MelMoreV", 2.4f) {
+            strokePath(2.4f) {
+                moveTo(12f, 5.5f); lineTo(12f, 5.55f)
+                moveTo(12f, 12f); lineTo(12f, 12.05f)
+                moveTo(12f, 18.5f); lineTo(12f, 18.55f)
+            }
+        }
+    }
+
+    /** Shield alert icon for reporting users */
+    val ShieldAlert: ImageVector by lazy {
+        strokeIcon("MelShieldAlert") {
+            strokePath(1.75f) {
+                moveTo(12f, 3f); lineTo(19f, 6f); lineTo(19f, 11.4f)
+                curveTo(19f, 16.1f, 15.9f, 19.6f, 12f, 21f)
+                curveTo(8.1f, 19.6f, 5f, 16.1f, 5f, 11.4f)
+                lineTo(5f, 6f); close()
+            }
+            strokePath(1.85f) {
+                moveTo(12f, 8.2f); lineTo(12f, 12.6f)
+                moveTo(12f, 15.8f); lineTo(12f, 15.9f)
+            }
+        }
+    }
+
+    /** Minimal ban / block icon */
+    val Ban: ImageVector by lazy {
+        strokeIcon("MelBan") {
+            strokePath(1.75f) {
+                moveTo(20.5f, 12f)
+                curveTo(20.5f, 16.69f, 16.69f, 20.5f, 12f, 20.5f)
+                curveTo(7.31f, 20.5f, 3.5f, 16.69f, 3.5f, 12f)
+                curveTo(3.5f, 7.31f, 7.31f, 3.5f, 12f, 3.5f)
+                curveTo(16.69f, 3.5f, 20.5f, 7.31f, 20.5f, 12f); close()
+                moveTo(6.1f, 6.1f); lineTo(17.9f, 17.9f)
+            }
+        }
+    }
 }
