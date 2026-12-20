@@ -1,0 +1,471 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.example.core.OperationType
+import com.example.core.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class MelFirestoreRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+
+    private fun userDoc(uid: String) = db.collection("users").document(uid)
+
+    private fun conversationsCol(uid: String) = userDoc(uid).collection("conversations")
+
+    private fun messagesCol(uid: String, convId: String) =
+        conversationsCol(uid).document(convId).collection("messages")
+
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        require(userId.isNotBlank()) { "userId tidak boleh kosong" }
+        val path = "users/$userId"
+        emitAll(
+            userDoc(userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObject(
+                        UserProfile::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == userId) {
+                        handleFirestoreError(fsError ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureUserProfile(
+        userId: String,
+        displayName: String,
+        email: String
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Akun berubah saat memuat profil." }
+            val snap = userDoc(uid).get().await()
+            if (!snap.exists()) {
+                val safeName = displayName.trim().ifBlank { "Pengguna Mel" }.take(120)
+                val safeEmail = email.trim().take(160)
+                val payload = buildMap<String, Any> {
+                    put("userId", uid)
+                    put("displayName", safeName)
+                    if (safeEmail.isNotEmpty()) put("email", safeEmail)
+                    put("credits", MAX_MEL_CREDITS)
+                    put("preferredModel", MelModelMode.MEL_4_QUANTUM.wireValue)
+                    put("darkMode", false)
+                    put("createdAt", FieldValue.serverTimestamp())
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                userDoc(uid).set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCredits(userId: String, newCredits: Long): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val clamped = newCredits.coerceIn(0L, 100000L)
+            userDoc(uid).update(
+                mapOf(
+                    "credits" to clamped,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePreferredModel(userId: String, modelMode: MelModelMode): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            userDoc(uid).update(
+                mapOf(
+                    "preferredModel" to modelMode.wireValue,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDarkMode(userId: String, darkMode: Boolean): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            userDoc(uid).update(
+                mapOf(
+                    "darkMode" to darkMode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeConversations(userId: String): Flow<List<ConversationDoc>> = flow {
+        require(userId.isNotBlank()) { "userId tidak boleh kosong" }
+        val path = "users/$userId/conversations"
+        emitAll(
+            conversationsCol(userId)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ConversationDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == userId) {
+                        handleFirestoreError(fsError ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createConversation(
+        userId: String,
+        title: String,
+        mode: AppMode,
+        modelMode: MelModelMode,
+        preview: String
+    ): Result<String> {
+        val basePath = "users/$userId/conversations"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val docRef = conversationsCol(uid).document()
+            val payload = mapOf(
+                "userId" to uid,
+                "title" to title.trim().ifBlank { "Obrolan baru" }.take(120),
+                "mode" to mode.wireValue,
+                "modelMode" to modelMode.wireValue,
+                "lastMessagePreview" to preview.trim().take(240),
+                "pinned" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, basePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateConversationMeta(
+        userId: String,
+        convId: String,
+        preview: String,
+        mode: AppMode,
+        modelMode: MelModelMode
+    ): Result<Unit> {
+        val path = "users/$userId/conversations/$convId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            require(convId.isNotBlank())
+            conversationsCol(uid).document(convId).update(
+                mapOf(
+                    "lastMessagePreview" to preview.trim().take(240),
+                    "mode" to mode.wireValue,
+                    "modelMode" to modelMode.wireValue,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun renameConversation(userId: String, convId: String, newTitle: String): Result<Unit> {
+        val path = "users/$userId/conversations/$convId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeTitle = newTitle.trim().take(120)
+            require(safeTitle.isNotEmpty()) { "Judul tidak boleh kosong." }
+            conversationsCol(uid).document(convId).update(
+                mapOf(
+                    "title" to safeTitle,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePinConversation(userId: String, convId: String, pinned: Boolean): Result<Unit> {
+        val path = "users/$userId/conversations/$convId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            conversationsCol(uid).document(convId).update(
+                mapOf(
+                    "pinned" to pinned,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteConversationWithMessages(userId: String, convId: String): Result<Unit> {
+        val path = "users/$userId/conversations/$convId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val msgs = messagesCol(uid, convId).get().await()
+            val batch = db.batch()
+            for (doc in msgs.documents) {
+                batch.delete(doc.reference)
+            }
+            batch.delete(conversationsCol(uid).document(convId))
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeMessages(userId: String, convId: String): Flow<List<ChatMessageDoc>> = flow {
+        require(userId.isNotBlank() && convId.isNotBlank())
+        val path = "users/$userId/conversations/$convId/messages"
+        emitAll(
+            messagesCol(userId, convId)
+                .orderBy("seq", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ChatMessageDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == userId) {
+                        handleFirestoreError(fsError ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun addMessage(
+        userId: String,
+        convId: String,
+        role: String,
+        text: String,
+        modelName: String,
+        seq: Long,
+        attachmentLabels: List<String> = emptyList(),
+        cotSummary: String? = null,
+        cotDurationText: String? = null
+    ): Result<String> {
+        val path = "users/$userId/conversations/$convId/messages"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val docRef = messagesCol(uid, convId).document()
+            val safeLabels = attachmentLabels.map { it.take(100) }.take(10)
+            val payload = buildMap<String, Any> {
+                put("userId", uid)
+                put("role", if (role == "assistant") "assistant" else "user")
+                put("text", text.take(60000))
+                put("modelName", modelName.take(64))
+                put("liked", 0)
+                if (safeLabels.isNotEmpty()) put("attachmentLabels", safeLabels)
+                if (!cotSummary.isNullOrBlank()) put("cotSummary", cotSummary.take(4000))
+                if (!cotDurationText.isNullOrBlank()) put("cotDurationText", cotDurationText.take(32))
+                put("seq", seq.coerceAtLeast(0L))
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMessageText(
+        userId: String,
+        convId: String,
+        msgId: String,
+        newText: String
+    ): Result<Unit> {
+        val path = "users/$userId/conversations/$convId/messages/$msgId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            messagesCol(uid, convId).document(msgId).update(
+                mapOf(
+                    "text" to newText.take(60000),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMessageFeedback(
+        userId: String,
+        convId: String,
+        msgId: String,
+        liked: Int
+    ): Result<Unit> {
+        val path = "users/$userId/conversations/$convId/messages/$msgId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            messagesCol(uid, convId).document(msgId).update(
+                mapOf(
+                    "liked" to liked.coerceIn(-1, 1),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMessagesAfterSeq(
+        userId: String,
+        convId: String,
+        afterSeqExclusive: Long
+    ): Result<Unit> {
+        val path = "users/$userId/conversations/$convId/messages"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val snap = messagesCol(uid, convId)
+                .whereGreaterThan("seq", afterSeqExclusive)
+                .get()
+                .await()
+            if (snap.isEmpty) return Result.success(Unit)
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMessage(userId: String, convId: String, msgId: String): Result<Unit> {
+        val path = "users/$userId/conversations/$convId/messages/$msgId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            messagesCol(uid, convId).document(msgId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+}

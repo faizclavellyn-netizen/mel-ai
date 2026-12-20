@@ -1,0 +1,841 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppMode
+import com.example.data.BlobMood
+import com.example.data.ChatMessageDoc
+import com.example.data.ConversationDoc
+import com.example.data.DEFAULT_SANDBOX_HTML
+import com.example.data.MAX_MEL_CREDITS
+import com.example.data.MelAiService
+import com.example.data.MelFirestoreRepository
+import com.example.data.MelModelMode
+import com.example.data.PendingAttachment
+import com.example.data.SandboxState
+import com.example.data.SandboxTab
+import com.example.data.TerminalEntry
+import com.example.data.TerminalLineKind
+import com.example.data.UserProfile
+import com.example.data.defaultTerminalLogs
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private const val VM_TAG = "MelViewModel"
+
+sealed interface StreamState {
+    data object Idle : StreamState
+    data class Thinking(
+        val conversationId: String,
+        val steps: List<String>,
+        val activeStepIndex: Int,
+        val expanded: Boolean
+    ) : StreamState
+
+    data class Streaming(
+        val conversationId: String,
+        val partialText: String,
+        val steps: List<String>,
+        val durationText: String,
+        val cotExpanded: Boolean
+    ) : StreamState
+}
+
+data class MelUiState(
+    val inputText: String = "",
+    val appMode: AppMode = AppMode.CHAT,
+    val modelMode: MelModelMode = MelModelMode.MEL_4_QUANTUM,
+    val activeConversationId: String? = null,
+    val searchQuery: String = "",
+    val darkMode: Boolean = false,
+    val blobMood: BlobMood = BlobMood.IDLE,
+    val attachments: List<PendingAttachment> = emptyList(),
+    val streamState: StreamState = StreamState.Idle,
+    val sandbox: SandboxState = SandboxState(),
+    val toastMessage: String? = null,
+    val errorBanner: String? = null,
+    val editingMessageId: String? = null,
+    val expandedCotMessageIds: Set<String> = emptySet(),
+    val isRecordingVoice: Boolean = false
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MelViewModel(
+    private val repository: MelFirestoreRepository,
+    private val aiService: MelAiService,
+    val currentUserId: String,
+    val userDisplayName: String,
+    val userEmail: String
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MelUiState())
+    val uiState: StateFlow<MelUiState> = _uiState.asStateFlow()
+
+    private val _activeConvId = MutableStateFlow<String?>(null)
+    private var generationJob: Job? = null
+    private var cotTimerJob: Job? = null
+    private var happyResetJob: Job? = null
+    private var toastClearJob: Job? = null
+    private var profileSyncedOnce = false
+
+    val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(VM_TAG, "Failed observing user profile", fsError ?: error)
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    val conversations: StateFlow<List<ConversationDoc>> = repository.observeConversations(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            val root = fsError ?: error
+            Log.w(VM_TAG, "Failed observing conversations", root)
+            _uiState.update { it.copy(errorBanner = root.message ?: "Gagal memuat riwayat percakapan.") }
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val messages: StateFlow<List<ChatMessageDoc>> = _activeConvId
+        .flatMapLatest { convId ->
+            if (convId.isNullOrBlank()) {
+                flowOf(emptyList())
+            } else {
+                repository.observeMessages(currentUserId, convId)
+                    .map { it }
+                    .catch { error ->
+                        val fsError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsError == null && error is CancellationException) throw error
+                        val root = fsError ?: error
+                        Log.w(VM_TAG, "Failed observing messages", root)
+                        _uiState.update { it.copy(errorBanner = root.message ?: "Gagal memuat pesan.") }
+                        emit(emptyList())
+                    }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    init {
+        viewModelScope.launch {
+            repository.ensureUserProfile(currentUserId, userDisplayName, userEmail)
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorBanner = "Gagal menyiapkan profil akun: ${err.localizedMessage}") }
+                }
+        }
+        viewModelScope.launch {
+            userProfile.collect { profile ->
+                if (profile != null && !profileSyncedOnce) {
+                    profileSyncedOnce = true
+                    _uiState.update {
+                        it.copy(
+                            darkMode = profile.darkMode,
+                            modelMode = MelModelMode.fromWire(profile.preferredModel)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onInputChange(text: String) {
+        _uiState.update { it.copy(inputText = text) }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setVoiceRecording(recording: Boolean) {
+        _uiState.update { it.copy(isRecordingVoice = recording) }
+    }
+
+    fun appendVoiceTranscript(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isEmpty()) return
+        _uiState.update { state ->
+            val updated = if (state.inputText.isBlank()) clean else "${state.inputText} $clean"
+            state.copy(inputText = updated)
+        }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorBanner = null) }
+    }
+
+    fun showToast(message: String) {
+        toastClearJob?.cancel()
+        _uiState.update { it.copy(toastMessage = message) }
+        toastClearJob = viewModelScope.launch {
+            delay(2300L)
+            _uiState.update { it.copy(toastMessage = null) }
+        }
+    }
+
+    fun triggerHappyBlob(message: String? = "Halo, aku Mel!") {
+        if (_uiState.value.streamState !is StreamState.Idle) return
+        happyResetJob?.cancel()
+        _uiState.update { it.copy(blobMood = BlobMood.HAPPY) }
+        if (!message.isNullOrBlank()) showToast(message)
+        happyResetJob = viewModelScope.launch {
+            delay(2400L)
+            if (_uiState.value.streamState is StreamState.Idle) {
+                _uiState.update { it.copy(blobMood = BlobMood.IDLE) }
+            }
+        }
+    }
+
+    fun setAppMode(mode: AppMode) {
+        if (_uiState.value.appMode == mode) return
+        _uiState.update {
+            it.copy(
+                appMode = mode,
+                blobMood = if (mode == AppMode.AGENT) BlobMood.THINKING else BlobMood.IDLE,
+                sandbox = if (mode == AppMode.CHAT) it.sandbox.copy(visible = false) else it.sandbox
+            )
+        }
+        if (mode == AppMode.AGENT) {
+            showToast("Mode Agent aktif")
+            viewModelScope.launch {
+                delay(850L)
+                if (_uiState.value.streamState is StreamState.Idle) {
+                    _uiState.update { it.copy(blobMood = BlobMood.IDLE) }
+                }
+            }
+        } else {
+            showToast("Kembali ke Percakapan")
+        }
+    }
+
+    fun setModelMode(modelMode: MelModelMode) {
+        _uiState.update { it.copy(modelMode = modelMode) }
+        showToast("Model dipilih: ${modelMode.displayName}")
+        viewModelScope.launch {
+            repository.updatePreferredModel(currentUserId, modelMode)
+        }
+    }
+
+    fun toggleTheme() {
+        val next = !_uiState.value.darkMode
+        _uiState.update { it.copy(darkMode = next) }
+        viewModelScope.launch {
+            repository.updateDarkMode(currentUserId, next)
+        }
+    }
+
+    fun resetCredits() {
+        viewModelScope.launch {
+            repository.updateCredits(currentUserId, MAX_MEL_CREDITS)
+                .onSuccess { showToast("Kredit direset ke 5.000") }
+                .onFailure { showToast("Gagal mereset kredit") }
+        }
+    }
+
+    fun addAttachment(attachment: PendingAttachment) {
+        _uiState.update { state ->
+            if (state.attachments.size >= 5) {
+                state
+            } else {
+                state.copy(attachments = state.attachments + attachment)
+            }
+        }
+    }
+
+    fun removeAttachment(attachmentId: String) {
+        _uiState.update { state ->
+            state.copy(attachments = state.attachments.filterNot { it.id == attachmentId })
+        }
+    }
+
+    fun startNewChat() {
+        stopGeneration()
+        _activeConvId.value = null
+        _uiState.update {
+            it.copy(
+                activeConversationId = null,
+                inputText = "",
+                attachments = emptyList(),
+                editingMessageId = null,
+                errorBanner = null,
+                blobMood = BlobMood.IDLE
+            )
+        }
+    }
+
+    fun selectConversation(convId: String) {
+        stopGeneration()
+        _activeConvId.value = convId
+        _uiState.update {
+            it.copy(
+                activeConversationId = convId,
+                editingMessageId = null,
+                errorBanner = null,
+                blobMood = BlobMood.IDLE
+            )
+        }
+    }
+
+    fun renameConversation(convId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameConversation(currentUserId, convId, newTitle)
+                .onSuccess { showToast("Judul diperbarui") }
+                .onFailure { showToast("Gagal mengubah judul") }
+        }
+    }
+
+    fun togglePinConversation(convId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            repository.togglePinConversation(currentUserId, convId, pinned)
+                .onSuccess { showToast(if (pinned) "Percakapan disematkan" else "Sematan dilepas") }
+        }
+    }
+
+    fun deleteConversation(convId: String) {
+        viewModelScope.launch {
+            if (_activeConvId.value == convId) {
+                stopGeneration()
+                _activeConvId.value = null
+                _uiState.update { it.copy(activeConversationId = null) }
+            }
+            repository.deleteConversationWithMessages(currentUserId, convId)
+                .onSuccess { showToast("Percakapan dihapus") }
+                .onFailure { showToast("Gagal menghapus percakapan") }
+        }
+    }
+
+    fun toggleCotForMessage(messageId: String) {
+        _uiState.update { state ->
+            val next = if (messageId in state.expandedCotMessageIds) {
+                state.expandedCotMessageIds - messageId
+            } else {
+                state.expandedCotMessageIds + messageId
+            }
+            state.copy(expandedCotMessageIds = next)
+        }
+    }
+
+    fun toggleStreamingCotExpanded() {
+        _uiState.update { state ->
+            when (val st = state.streamState) {
+                is StreamState.Thinking -> state.copy(streamState = st.copy(expanded = !st.expanded))
+                is StreamState.Streaming -> state.copy(streamState = st.copy(cotExpanded = !st.cotExpanded))
+                StreamState.Idle -> state
+            }
+        }
+    }
+
+    fun startEditingMessage(messageId: String?) {
+        _uiState.update { it.copy(editingMessageId = messageId) }
+    }
+
+    fun toggleFeedback(message: ChatMessageDoc, targetValue: Int) {
+        val convId = _activeConvId.value ?: return
+        val next = if (message.liked == targetValue) 0 else targetValue
+        viewModelScope.launch {
+            repository.updateMessageFeedback(currentUserId, convId, message.id, next)
+                .onSuccess {
+                    if (next == 1) triggerHappyBlob("Terima kasih atas masukannya")
+                }
+        }
+    }
+
+    fun sendOrStop(forcedPrompt: String? = null) {
+        if (_uiState.value.streamState !is StreamState.Idle) {
+            stopGeneration()
+            return
+        }
+
+        val state = _uiState.value
+        val prompt = (forcedPrompt ?: state.inputText).trim()
+        val pendingAttachments = state.attachments.toList()
+        if (prompt.isEmpty() && pendingAttachments.isEmpty()) return
+
+        val currentCredits = userProfile.value?.credits ?: MAX_MEL_CREDITS
+        val cost = state.modelMode.creditCost
+        if (currentCredits < cost) {
+            showToast("Kredit habis — klik Reset di profil")
+            return
+        }
+
+        val effectivePrompt = prompt.ifBlank { "Mohon periksa lampiran ini." }
+        val priorHistory = messages.value.toList()
+        val mode = state.appMode
+        val modelMode = state.modelMode
+
+        _uiState.update {
+            it.copy(
+                inputText = "",
+                attachments = emptyList(),
+                errorBanner = null,
+                editingMessageId = null
+            )
+        }
+
+        generationJob = viewModelScope.launch {
+            val isNewConv = _activeConvId.value.isNullOrBlank()
+            val convId = if (isNewConv) {
+                val initialTitle = effectivePrompt.take(44)
+                val created = repository.createConversation(
+                    userId = currentUserId,
+                    title = initialTitle,
+                    mode = mode,
+                    modelMode = modelMode,
+                    preview = effectivePrompt.take(160)
+                )
+                created.getOrElse { err ->
+                    _uiState.update {
+                        it.copy(
+                            inputText = prompt,
+                            errorBanner = "Gagal membuat percakapan: ${err.localizedMessage}"
+                        )
+                    }
+                    return@launch
+                }
+            } else {
+                _activeConvId.value!!
+            }
+
+            if (isNewConv) {
+                _activeConvId.value = convId
+                _uiState.update { it.copy(activeConversationId = convId) }
+                launch {
+                    val autoTitle = aiService.generateConversationTitle(effectivePrompt)
+                    repository.renameConversation(currentUserId, convId, autoTitle)
+                }
+            }
+
+            val seqUser = System.currentTimeMillis()
+            val userSave = repository.addMessage(
+                userId = currentUserId,
+                convId = convId,
+                role = "user",
+                text = effectivePrompt,
+                modelName = modelMode.displayName,
+                seq = seqUser,
+                attachmentLabels = pendingAttachments.map { it.name }
+            )
+            if (userSave.isFailure) {
+                _uiState.update { it.copy(errorBanner = "Gagal menyimpan pesan pengguna.") }
+                return@launch
+            }
+
+            // Deduct credits in background
+            repository.updateCredits(currentUserId, (currentCredits - cost).coerceAtLeast(0L))
+
+            if (mode == AppMode.AGENT) {
+                appendTerminalLog("$ agent run \"${effectivePrompt.take(46)}\"", TerminalLineKind.CMD)
+            }
+
+            runAiStreaming(
+                convId = convId,
+                mode = mode,
+                modelMode = modelMode,
+                priorHistory = priorHistory,
+                userPrompt = effectivePrompt,
+                attachments = pendingAttachments,
+                assistantSeq = seqUser + 1L
+            )
+        }
+    }
+
+    fun editAndResendMessage(message: ChatMessageDoc, updatedText: String) {
+        val convId = _activeConvId.value ?: return
+        val clean = updatedText.trim()
+        if (clean.isEmpty() || _uiState.value.streamState !is StreamState.Idle) return
+
+        val priorHistory = messages.value.takeWhile { it.seq < message.seq }
+        val mode = _uiState.value.appMode
+        val modelMode = _uiState.value.modelMode
+
+        _uiState.update { it.copy(editingMessageId = null, errorBanner = null) }
+
+        generationJob = viewModelScope.launch {
+            repository.updateMessageText(currentUserId, convId, message.id, clean)
+            repository.deleteMessagesAfterSeq(currentUserId, convId, message.seq)
+            runAiStreaming(
+                convId = convId,
+                mode = mode,
+                modelMode = modelMode,
+                priorHistory = priorHistory,
+                userPrompt = clean,
+                attachments = emptyList(),
+                assistantSeq = message.seq + 1L
+            )
+        }
+    }
+
+    fun regenerateLastReply() {
+        val convId = _activeConvId.value ?: return
+        if (_uiState.value.streamState !is StreamState.Idle) return
+        val currentMessages = messages.value
+        val lastAssistant = currentMessages.lastOrNull() ?: return
+        if (lastAssistant.role != "assistant") return
+        val prevUser = currentMessages.dropLast(1).lastOrNull { it.role == "user" } ?: return
+        val priorHistory = currentMessages.takeWhile { it.seq < prevUser.seq }
+        val mode = _uiState.value.appMode
+        val modelMode = _uiState.value.modelMode
+
+        generationJob = viewModelScope.launch {
+            repository.deleteMessage(currentUserId, convId, lastAssistant.id)
+            runAiStreaming(
+                convId = convId,
+                mode = mode,
+                modelMode = modelMode,
+                priorHistory = priorHistory,
+                userPrompt = prevUser.text,
+                attachments = emptyList(),
+                assistantSeq = System.currentTimeMillis()
+            )
+        }
+    }
+
+    private suspend fun runAiStreaming(
+        convId: String,
+        mode: AppMode,
+        modelMode: MelModelMode,
+        priorHistory: List<ChatMessageDoc>,
+        userPrompt: String,
+        attachments: List<PendingAttachment>,
+        assistantSeq: Long
+    ) {
+        val useCot = modelMode == MelModelMode.MEL_4_QUANTUM || mode == AppMode.AGENT
+        val steps = if (useCot) buildReasoningSteps(userPrompt, mode) else emptyList()
+        val startMs = System.currentTimeMillis()
+
+        _uiState.update {
+            it.copy(
+                blobMood = BlobMood.THINKING,
+                streamState = StreamState.Thinking(
+                    conversationId = convId,
+                    steps = steps,
+                    activeStepIndex = 0,
+                    expanded = useCot
+                )
+            )
+        }
+
+        cotTimerJob?.cancel()
+        if (steps.size > 1) {
+            cotTimerJob = viewModelScope.launch {
+                for (idx in 1 until steps.size) {
+                    delay(750L)
+                    _uiState.update { state ->
+                        val st = state.streamState
+                        if (st is StreamState.Thinking && st.conversationId == convId) {
+                            state.copy(streamState = st.copy(activeStepIndex = idx))
+                        } else state
+                    }
+                }
+            }
+        }
+
+        var durationText = ""
+        try {
+            val reply = aiService.streamReply(
+                appMode = mode,
+                modelMode = modelMode,
+                priorHistory = priorHistory,
+                userPrompt = userPrompt,
+                attachments = attachments,
+                onFirstChunk = {
+                    cotTimerJob?.cancel()
+                    val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                    durationText = String.format(Locale.forLanguageTag("id-ID"), "%.1f dtk", elapsedSec)
+                    _uiState.update {
+                        it.copy(
+                            blobMood = BlobMood.SPEAKING,
+                            streamState = StreamState.Streaming(
+                                conversationId = convId,
+                                partialText = "",
+                                steps = steps,
+                                durationText = durationText,
+                                cotExpanded = false
+                            )
+                        )
+                    }
+                },
+                onTextUpdate = { accumulated ->
+                    _uiState.update { state ->
+                        val st = state.streamState
+                        if (st is StreamState.Streaming && st.conversationId == convId) {
+                            state.copy(streamState = st.copy(partialText = accumulated))
+                        } else state
+                    }
+                }
+            )
+
+            cotTimerJob?.cancel()
+            if (reply.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        streamState = StreamState.Idle,
+                        blobMood = BlobMood.IDLE,
+                        errorBanner = "Model mengembalikan jawaban kosong. Silakan coba lagi."
+                    )
+                }
+                return
+            }
+
+            if (durationText.isEmpty()) {
+                val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                durationText = String.format(Locale.forLanguageTag("id-ID"), "%.1f dtk", elapsedSec)
+            }
+
+            repository.addMessage(
+                userId = currentUserId,
+                convId = convId,
+                role = "assistant",
+                text = reply,
+                modelName = modelMode.displayName,
+                seq = assistantSeq,
+                cotSummary = if (steps.isNotEmpty()) steps.joinToString("\n") else null,
+                cotDurationText = if (steps.isNotEmpty()) durationText else null
+            )
+
+            repository.updateConversationMeta(
+                userId = currentUserId,
+                convId = convId,
+                preview = reply.replace("\n", " ").take(180),
+                mode = mode,
+                modelMode = modelMode
+            )
+
+            if (mode == AppMode.AGENT) {
+                appendTerminalLog("✓ Tugas selesai di mel-sandbox-01", TerminalLineKind.OK)
+                extractFirstHtmlBlock(reply)?.let { html ->
+                    _uiState.update { state ->
+                        state.copy(
+                            sandbox = state.sandbox.copy(
+                                language = "html",
+                                fileName = "index.html",
+                                code = html
+                            )
+                        )
+                    }
+                }
+            }
+
+            _uiState.update {
+                it.copy(
+                    streamState = StreamState.Idle,
+                    blobMood = BlobMood.IDLE
+                )
+            }
+        } catch (e: TimeoutCancellationException) {
+            cotTimerJob?.cancel()
+            Log.e(VM_TAG, "AI generation timed out", e)
+            _uiState.update {
+                it.copy(
+                    streamState = StreamState.Idle,
+                    blobMood = BlobMood.IDLE,
+                    errorBanner = "Permintaan melebihi batas waktu. Silakan coba kembali."
+                )
+            }
+        } catch (e: CancellationException) {
+            cotTimerJob?.cancel()
+            val st = _uiState.value.streamState
+            if (st is StreamState.Streaming && st.partialText.isNotBlank()) {
+                // Save partial answer if stopped by user
+                viewModelScope.launch {
+                    repository.addMessage(
+                        userId = currentUserId,
+                        convId = convId,
+                        role = "assistant",
+                        text = st.partialText,
+                        modelName = modelMode.displayName,
+                        seq = assistantSeq,
+                        cotSummary = if (steps.isNotEmpty()) steps.joinToString("\n") else null,
+                        cotDurationText = durationText.ifBlank { null }
+                    )
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    streamState = StreamState.Idle,
+                    blobMood = BlobMood.IDLE
+                )
+            }
+            throw e
+        } catch (e: Exception) {
+            cotTimerJob?.cancel()
+            Log.e(VM_TAG, "AI generation failed", e)
+            _uiState.update {
+                it.copy(
+                    streamState = StreamState.Idle,
+                    blobMood = BlobMood.IDLE,
+                    errorBanner = e.localizedMessage ?: "Gagal menghubungi layanan AI."
+                )
+            }
+        }
+    }
+
+    fun stopGeneration() {
+        cotTimerJob?.cancel()
+        generationJob?.cancel()
+        generationJob = null
+        _uiState.update {
+            it.copy(
+                streamState = StreamState.Idle,
+                blobMood = BlobMood.IDLE
+            )
+        }
+    }
+
+    // --- Mel Sandbox Workspace Actions ---
+    fun toggleSandbox() {
+        _uiState.update { state ->
+            state.copy(sandbox = state.sandbox.copy(visible = !state.sandbox.visible))
+        }
+    }
+
+    fun closeSandbox() {
+        _uiState.update { state ->
+            state.copy(sandbox = state.sandbox.copy(visible = false))
+        }
+    }
+
+    fun selectSandboxTab(tab: SandboxTab) {
+        _uiState.update { state ->
+            state.copy(sandbox = state.sandbox.copy(activeTab = tab))
+        }
+    }
+
+    fun openCodeInSandbox(language: String, code: String) {
+        val cleanLang = language.lowercase().ifBlank { "html" }
+        val fileName = when {
+            cleanLang == "html" -> "index.html"
+            cleanLang == "tsx" || cleanLang == "react" -> "App.tsx"
+            cleanLang == "kotlin" || cleanLang == "kt" -> "Main.kt"
+            cleanLang == "python" || cleanLang == "py" -> "main.py"
+            else -> "snippet.$cleanLang"
+        }
+        appendTerminalLog("$ preview --file $fileName", TerminalLineKind.CMD)
+        appendTerminalLog("✓ Output diperbarui di tab Pratinjau", TerminalLineKind.OK)
+        _uiState.update { state ->
+            state.copy(
+                sandbox = state.sandbox.copy(
+                    visible = true,
+                    activeTab = SandboxTab.PREVIEW,
+                    language = cleanLang,
+                    fileName = fileName,
+                    code = code
+                )
+            )
+        }
+    }
+
+    fun runSandboxCommand(rawCmd: String) {
+        val cmd = rawCmd.trim()
+        if (cmd.isEmpty()) return
+        appendTerminalLog("$ $cmd", TerminalLineKind.CMD)
+        when (cmd.lowercase()) {
+            "help" -> appendTerminalLog("Perintah: help, ls, status, whoami, date, clear", TerminalLineKind.MUTED)
+            "ls" -> appendTerminalLog("index.html   App.tsx   mel-runtime.json   README.md", TerminalLineKind.NORMAL)
+            "status" -> appendTerminalLog(
+                "VM: mel-sandbox-01 (online simulasi) · Model: ${_uiState.value.modelMode.displayName}",
+                TerminalLineKind.OK
+            )
+            "whoami" -> appendTerminalLog("$userDisplayName <$userEmail>", TerminalLineKind.NORMAL)
+            "date" -> appendTerminalLog(
+                SimpleDateFormat("EEE dd MMM yyyy HH:mm:ss", Locale.forLanguageTag("id-ID")).format(Date()),
+                TerminalLineKind.NORMAL
+            )
+            "clear" -> _uiState.update { state ->
+                state.copy(sandbox = state.sandbox.copy(terminalLogs = emptyList()))
+            }
+            else -> appendTerminalLog(
+                "Perintah \"$cmd\" tidak dikenal di mode simulasi. Ketik \"help\".",
+                TerminalLineKind.MUTED
+            )
+        }
+    }
+
+    private fun appendTerminalLog(text: String, kind: TerminalLineKind) {
+        _uiState.update { state ->
+            val current = state.sandbox.terminalLogs.ifEmpty { defaultTerminalLogs() }
+            state.copy(sandbox = state.sandbox.copy(terminalLogs = (current + TerminalEntry(text, kind)).takeLast(80)))
+        }
+    }
+
+    private fun buildReasoningSteps(prompt: String, mode: AppMode): List<String> {
+        val q = prompt.lowercase()
+        return when {
+            mode == AppMode.AGENT -> listOf(
+                "Menganalisis spesifikasi tugas untuk Mel Agent",
+                "Merancang struktur komponen dan interaksi UI",
+                "Menyiapkan kode utuh siap pratinjau di Mel Sandbox"
+            )
+            q.contains("kode") || q.contains("kotlin") || q.contains("html") || q.contains("bug") -> listOf(
+                "Membaca konteks pertanyaan dan detail teknis",
+                "Membandingkan pendekatan paling bersih & aman",
+                "Menyusun contoh kode ringkas beserta penjelasan"
+            )
+            q.contains("jadwal") || q.contains("rencana") || q.contains("produktif") -> listOf(
+                "Memetakan prioritas tugas dan ritme fokus",
+                "Menyeimbangkan waktu kerja dengan jeda istirahat",
+                "Merapikan langkah praktis yang mudah dijalankan"
+            )
+            else -> listOf(
+                "Memahami inti pertanyaan dan tujuan pengguna",
+                "Menyaring struktur jawaban paling jelas",
+                "Merangkai respons dalam Bahasa Indonesia yang ringkas"
+            )
+        }
+    }
+
+    private fun extractFirstHtmlBlock(markdown: String): String? {
+        val regex = Regex("```html\\s*\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
+        return regex.find(markdown)?.groupValues?.getOrNull(1)?.trim()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cotTimerJob?.cancel()
+        generationJob?.cancel()
+        happyResetJob?.cancel()
+        toastClearJob?.cancel()
+    }
+}
+
+fun formatTimeShort(timestampMs: Long): String {
+    return SimpleDateFormat("HH:mm", Locale.forLanguageTag("id-ID")).format(Date(timestampMs))
+}

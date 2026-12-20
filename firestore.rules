@@ -1,0 +1,193 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable zero-trust primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidModelMode(value) {
+      return value in ['mel-4-quantum', 'mel-35-quantum', 'mel-3-lyria'];
+    }
+
+    function isValidAppMode(value) {
+      return value in ['chat', 'agent'];
+    }
+
+    // User profile & credit wallet validation
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 120 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.credits is int &&
+             data.credits >= 0 &&
+             data.credits <= 100000 &&
+             data.preferredModel is string &&
+             isValidModelMode(data.preferredModel) &&
+             data.darkMode is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // Conversation thread validation
+    function isValidConversation(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.mode is string &&
+             isValidAppMode(data.mode) &&
+             data.modelMode is string &&
+             isValidModelMode(data.modelMode) &&
+             data.lastMessagePreview is string &&
+             data.lastMessagePreview.size() <= 240 &&
+             data.pinned is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // Chat message validation
+    function isValidMessage(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.role in ['user', 'assistant'] &&
+             data.text is string &&
+             data.text.size() <= 60000 &&
+             data.modelName is string &&
+             data.modelName.size() <= 64 &&
+             data.liked is int &&
+             data.liked >= -1 &&
+             data.liked <= 1 &&
+             data.seq is int &&
+             data.seq >= 0 &&
+             (!('attachmentLabels' in data) || (
+               data.attachmentLabels is list &&
+               data.attachmentLabels.size() <= 10 &&
+               (data.attachmentLabels.size() == 0 || data.attachmentLabels[0] is string)
+             )) &&
+             (!('cotSummary' in data) || (data.cotSummary is string && data.cotSummary.size() <= 4000)) &&
+             (!('cotDurationText' in data) || (data.cotDurationText is string && data.cotDurationText.size() <= 32)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // /users/{userId}
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'credits', 'preferredModel', 'darkMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'credits', 'preferredModel', 'darkMode', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['preferredModel', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['darkMode', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'credits', 'preferredModel', 'darkMode', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // /users/{userId}/conversations/{convId}
+      match /conversations/{convId} {
+        allow get: if isOwner(userId) && isValidId(convId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(convId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'mode', 'modelMode', 'lastMessagePreview', 'pinned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'mode', 'modelMode', 'lastMessagePreview', 'pinned', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt <= request.time &&
+                         isValidConversation(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(convId) &&
+                         isValidConversation(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['modelMode', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'modelMode', 'mode', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'lastMessagePreview', 'modelMode', 'mode', 'pinned', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(convId);
+
+        // /users/{userId}/conversations/{convId}/messages/{msgId}
+        match /messages/{msgId} {
+          allow get: if isOwner(userId) && isValidId(convId) && isValidId(msgId);
+          allow list: if isOwner(userId) && isValidId(convId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(convId) &&
+                           isValidId(msgId) &&
+                           incoming().keys().hasAll(['userId', 'role', 'text', 'modelName', 'liked', 'seq', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'role', 'text', 'modelName', 'liked', 'attachmentLabels', 'cotSummary', 'cotDurationText', 'seq', 'createdAt', 'updatedAt']) &&
+                           incoming().createdAt <= request.time &&
+                           incoming().updatedAt <= request.time &&
+                           isValidMessage(incoming());
+
+          allow update: if isOwner(userId) &&
+                           isValidId(convId) &&
+                           isValidId(msgId) &&
+                           isValidMessage(incoming()) &&
+                           incoming().userId == existing().userId &&
+                           incoming().role == existing().role &&
+                           incoming().seq == existing().seq &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().updatedAt <= request.time &&
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['liked', 'updatedAt']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'cotSummary', 'cotDurationText', 'modelName', 'updatedAt'])
+                           );
+
+          allow delete: if isOwner(userId) && isValidId(convId) && isValidId(msgId);
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, preferences, and Mel Coin AI credit balance.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in profile sheet."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (private to owner)."
+        },
+        "credits": {
+          "type": "integer",
+          "description": "Remaining Mel Coin AI credits (0 to 100000)."
+        },
+        "preferredModel": {
+          "type": "string",
+          "enum": ["mel-4-quantum", "mel-35-quantum", "mel-3-lyria"],
+          "description": "Selected Mel AI model variant."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether dark mode is preferred."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "credits", "preferredModel", "darkMode", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Metadata for a Mel AI chat or Agent conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the conversation owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short human-readable conversation title."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["chat", "agent"],
+          "description": "Active mode for the conversation."
+        },
+        "modelMode": {
+          "type": "string",
+          "enum": ["mel-4-quantum", "mel-35-quantum", "mel-3-lyria"],
+          "description": "Model variant last used in this conversation."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "description": "Truncated snippet of the latest message."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned to the top of the sidebar."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "title", "mode", "modelMode", "lastMessagePreview", "pinned", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single user or assistant message in a Mel AI conversation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message owner."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Author role."
+        },
+        "text": {
+          "type": "string",
+          "description": "Markdown text content of the message."
+        },
+        "modelName": {
+          "type": "string",
+          "description": "Display name of the Mel AI model that produced the message."
+        },
+        "liked": {
+          "type": "integer",
+          "description": "Feedback state: -1 dislike, 0 none, 1 like."
+        },
+        "attachmentLabels": {
+          "type": "array",
+          "description": "Up to 10 names/labels of attached images or files."
+        },
+        "cotSummary": {
+          "type": "string",
+          "description": "Optional newline-delimited reasoning steps for Mel 4.0 Quantum."
+        },
+        "cotDurationText": {
+          "type": "string",
+          "description": "Optional reasoning duration string."
+        },
+        "seq": {
+          "type": "integer",
+          "description": "Client monotonic sequence millis for deterministic ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "role", "text", "modelName", "liked", "seq", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profile, settings, and Mel Coin AI credit balance."
+    },
+    "/users/{userId}/conversations/{convId}": {
+      "schema": { "$ref": "Conversation" },
+      "description": "User-owned conversation threads displayed in the sidebar."
+    },
+    "/users/{userId}/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "ChatMessage" },
+      "description": "Ordered message items belonging to a conversation thread."
+    }
+  }
+}

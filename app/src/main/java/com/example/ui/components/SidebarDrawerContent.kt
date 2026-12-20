@@ -1,0 +1,512 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MenuOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.BlobMood
+import com.example.data.ConversationDoc
+import com.example.ui.theme.MelTheme
+import com.example.ui.theme.NewsreaderFontFamily
+import com.example.ui.theme.PlusJakartaSansFontFamily
+import java.util.Calendar
+
+@Composable
+fun SidebarDrawerContent(
+    conversations: List<ConversationDoc>,
+    activeConversationId: String?,
+    searchQuery: String,
+    isDarkMode: Boolean,
+    isAgentMode: Boolean,
+    showCloseButton: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onSelectConversation: (String) -> Unit,
+    onRenameConversation: (String, String) -> Unit,
+    onTogglePinConversation: (String, Boolean) -> Unit,
+    onDeleteConversation: (String) -> Unit,
+    onToggleTheme: () -> Unit,
+    onCloseDrawer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    var renamingConv by remember { mutableStateOf<ConversationDoc?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    val filtered = remember(conversations, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) conversations
+        else conversations.filter {
+            it.title.lowercase().contains(q) || it.lastMessagePreview.lowercase().contains(q)
+        }
+    }
+
+    val pinned = remember(filtered) { filtered.filter { it.pinned } }
+    val todayStartMs = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val todayItems = remember(filtered, todayStartMs) {
+        filtered.filter { !it.pinned && ((it.updatedAt?.toDate()?.time ?: System.currentTimeMillis()) >= todayStartMs) }
+    }
+    val earlierItems = remember(filtered, todayStartMs) {
+        filtered.filter { !it.pinned && ((it.updatedAt?.toDate()?.time ?: System.currentTimeMillis()) < todayStartMs) }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(292.dp)
+            .background(colors.glassSidebar)
+            .border(1.dp, colors.borderHairline, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        // Brand Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onNewChat)
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                MelMiniBlobAvatar(
+                    mood = BlobMood.IDLE,
+                    isAgentMode = isAgentMode,
+                    showThinkingHalo = false,
+                    size = 26.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Mel AI",
+                    style = TextStyle(
+                        fontFamily = NewsreaderFontFamily,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary
+                    )
+                )
+            }
+            if (showCloseButton) {
+                IconButton(
+                    onClick = onCloseDrawer,
+                    modifier = Modifier.testTag("close_sidebar_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuOpen,
+                        contentDescription = "Tutup panel samping",
+                        tint = colors.textSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // New Chat Frosted Button
+        Surface(
+            onClick = onNewChat,
+            shape = RoundedCornerShape(14.dp),
+            color = colors.glassSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
+                .testTag("sidebar_new_chat_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Obrolan baru",
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    color = colors.textPrimary
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Search Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.bgHover)
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 11.dp)
+            ) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Cari percakapan…",
+                        fontSize = 13.sp,
+                        color = colors.textMuted,
+                        fontFamily = PlusJakartaSansFontFamily
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 13.sp,
+                        color = colors.textPrimary
+                    ),
+                    cursorBrush = SolidColor(colors.textPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("history_search_input")
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                IconButton(onClick = { onSearchQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Bersihkan pencarian",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Grouped Conversation History
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    Text(
+                        text = if (searchQuery.isBlank()) "Belum ada riwayat percakapan." else "Tidak ada percakapan yang cocok.",
+                        fontSize = 12.5.sp,
+                        color = colors.textMuted,
+                        fontFamily = PlusJakartaSansFontFamily,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp)
+                    )
+                }
+            }
+
+            if (pinned.isNotEmpty()) {
+                item { HistoryGroupLabel("Disematkan") }
+                items(pinned, key = { "pin_${it.id}" }) { conv ->
+                    ConversationRow(
+                        conv = conv,
+                        active = conv.id == activeConversationId,
+                        onClick = { onSelectConversation(conv.id) },
+                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                        onRename = {
+                            renamingConv = conv
+                            renameText = conv.title
+                        },
+                        onDelete = { onDeleteConversation(conv.id) }
+                    )
+                }
+                item { Spacer(Modifier.height(10.dp)) }
+            }
+
+            if (todayItems.isNotEmpty()) {
+                item { HistoryGroupLabel("Hari ini") }
+                items(todayItems, key = { "today_${it.id}" }) { conv ->
+                    ConversationRow(
+                        conv = conv,
+                        active = conv.id == activeConversationId,
+                        onClick = { onSelectConversation(conv.id) },
+                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                        onRename = {
+                            renamingConv = conv
+                            renameText = conv.title
+                        },
+                        onDelete = { onDeleteConversation(conv.id) }
+                    )
+                }
+                item { Spacer(Modifier.height(10.dp)) }
+            }
+
+            if (earlierItems.isNotEmpty()) {
+                item { HistoryGroupLabel("Sebelumnya") }
+                items(earlierItems, key = { "prev_${it.id}" }) { conv ->
+                    ConversationRow(
+                        conv = conv,
+                        active = conv.id == activeConversationId,
+                        onClick = { onSelectConversation(conv.id) },
+                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                        onRename = {
+                            renamingConv = conv
+                            renameText = conv.title
+                        },
+                        onDelete = { onDeleteConversation(conv.id) }
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+
+        // Theme Toggle Footer
+        Surface(
+            onClick = onToggleTheme,
+            shape = RoundedCornerShape(12.dp),
+            color = androidx.compose.ui.graphics.Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("theme_toggle_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = "Ganti tema",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isDarkMode) "Mode terang" else "Mode gelap",
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary,
+                    fontFamily = PlusJakartaSansFontFamily
+                )
+            }
+        }
+    }
+
+    val toRename = renamingConv
+    if (toRename != null) {
+        AlertDialog(
+            onDismissRequest = { renamingConv = null },
+            title = { Text("Ubah judul percakapan") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it.take(120) },
+                    singleLine = true,
+                    label = { Text("Judul") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = renameText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onRenameConversation(toRename.id, trimmed)
+                        }
+                        renamingConv = null
+                    }
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingConv = null }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HistoryGroupLabel(title: String) {
+    Text(
+        text = title.uppercase(),
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.6.sp,
+        color = MelTheme.colors.textMuted,
+        fontFamily = PlusJakartaSansFontFamily,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun ConversationRow(
+    conv: ConversationDoc,
+    active: Boolean,
+    onClick: () -> Unit,
+    onPin: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = MelTheme.colors
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) colors.bgActive else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (conv.pinned) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = "Disematkan",
+                tint = colors.textMuted,
+                modifier = Modifier
+                    .size(13.dp)
+                    .padding(end = 4.dp)
+            )
+        }
+        Text(
+            text = conv.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 13.5.sp,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            color = if (active) colors.textPrimary else colors.textSecondary,
+            fontFamily = PlusJakartaSansFontFamily,
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 12.dp)
+        )
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Opsi percakapan",
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = colors.glassMenu
+            ) {
+                DropdownMenuItem(
+                    text = { Text(if (conv.pinned) "Lepas sematan" else "Sematkan") },
+                    leadingIcon = {
+                        Icon(
+                            if (conv.pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onPin()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Ubah judul") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRename()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Hapus", color = colors.danger) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    }
+                )
+            }
+        }
+    }
+}

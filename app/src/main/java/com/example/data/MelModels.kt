@@ -1,0 +1,233 @@
+package com.example.data
+
+import android.graphics.Bitmap
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+enum class AppMode(val wireValue: String, val label: String) {
+    CHAT("chat", "Percakapan"),
+    AGENT("agent", "Agent");
+
+    companion object {
+        fun fromWire(raw: String?): AppMode =
+            entries.firstOrNull { it.wireValue == raw } ?: CHAT
+    }
+}
+
+enum class MelModelMode(
+    val wireValue: String,
+    val displayName: String,
+    val shortName: String,
+    val description: String,
+    val creditCost: Long,
+    val primaryGeminiModel: String,
+    val fallbackGeminiModel: String
+) {
+    MEL_4_QUANTUM(
+        wireValue = "mel-4-quantum",
+        displayName = "Mel 4.0 Quantum",
+        shortName = "4.0 Quantum",
+        description = "Coding & Thinking",
+        creditCost = 25L,
+        primaryGeminiModel = "gemini-4-hydrogen",
+        fallbackGeminiModel = "gemini-3.5-flash-lite"
+    ),
+    MEL_35_QUANTUM(
+        wireValue = "mel-35-quantum",
+        displayName = "Mel 3.5 Quantum",
+        shortName = "3.5 Quantum",
+        description = "Coding",
+        creditCost = 15L,
+        primaryGeminiModel = "gemini-3.8-flash",
+        fallbackGeminiModel = "gemini-3.5-flash-lite"
+    ),
+    MEL_3_LYRIA(
+        wireValue = "mel-3-lyria",
+        displayName = "Mel 3.0 Lyria",
+        shortName = "3.0 Lyria",
+        description = "Fast Low Latency",
+        creditCost = 5L,
+        primaryGeminiModel = "gemini-3.5-flash-lite",
+        fallbackGeminiModel = "gemini-3.5-flash-lite"
+    );
+
+    companion object {
+        fun fromWire(raw: String?): MelModelMode =
+            entries.firstOrNull { it.wireValue == raw } ?: MEL_4_QUANTUM
+    }
+}
+
+enum class BlobMood {
+    IDLE,
+    THINKING,
+    SPEAKING,
+    HAPPY
+}
+
+const val MAX_MEL_CREDITS = 5000L
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "Pengguna",
+    val email: String = "",
+    val credits: Long = MAX_MEL_CREDITS,
+    val preferredModel: String = MelModelMode.MEL_4_QUANTUM.wireValue,
+    val darkMode: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ConversationDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "Obrolan baru",
+    val mode: String = AppMode.CHAT.wireValue,
+    val modelMode: String = MelModelMode.MEL_4_QUANTUM.wireValue,
+    val lastMessagePreview: String = "",
+    val pinned: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessageDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val role: String = "user",
+    val text: String = "",
+    val modelName: String = MelModelMode.MEL_4_QUANTUM.displayName,
+    val liked: Int = 0,
+    val attachmentLabels: List<String> = emptyList(),
+    val cotSummary: String = "",
+    val cotDurationText: String = "",
+    val seq: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class PendingAttachment(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val imageBitmap: Bitmap? = null,
+    val textContent: String? = null
+)
+
+data class StarterPrompt(
+    val title: String,
+    val subtitle: String,
+    val prompt: String
+)
+
+enum class SandboxTab {
+    PREVIEW,
+    CODE,
+    TERMINAL
+}
+
+data class TerminalEntry(
+    val text: String,
+    val kind: TerminalLineKind = TerminalLineKind.NORMAL
+)
+
+enum class TerminalLineKind {
+    CMD,
+    OK,
+    MUTED,
+    NORMAL
+}
+
+data class SandboxState(
+    val visible: Boolean = false,
+    val activeTab: SandboxTab = SandboxTab.PREVIEW,
+    val language: String = "html",
+    val fileName: String = "index.html",
+    val code: String = DEFAULT_SANDBOX_HTML,
+    val terminalLogs: List<TerminalEntry> = defaultTerminalLogs()
+)
+
+fun defaultTerminalLogs(): List<TerminalEntry> = listOf(
+    TerminalEntry("Mel Cloud Sandbox v1.4 (Simulasi VM)", TerminalLineKind.MUTED),
+    TerminalEntry("$ mel-runner --sandbox mel-sandbox-01", TerminalLineKind.CMD),
+    TerminalEntry("✓ Environment siap dalam 142ms (RAM 256MB simulasi)", TerminalLineKind.OK),
+    TerminalEntry("Ketik \"help\" untuk daftar perintah.", TerminalLineKind.MUTED)
+)
+
+const val DEFAULT_SANDBOX_HTML = """<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; background:#f7f9fe; color:#181d2c; padding:16px; box-sizing:border-box; }
+  .card { background:#fff; border:1px solid #e6eaf4; border-radius:22px; padding:26px 24px; max-width:320px; width:100%; text-align:center; box-shadow:0 12px 30px rgba(30,40,80,.08); }
+  .dot { width:48px; height:48px; border-radius:50%; margin:0 auto 14px; background:linear-gradient(135deg,#38d9f5,#c4acff,#ff9ec6); }
+  h3 { margin:0 0 8px; font-size:19px; }
+  p { margin:0 0 18px; font-size:13.5px; color:#5b6478; line-height:1.5; }
+  button { border:0; border-radius:999px; padding:10px 20px; background:#181d2c; color:#fff; font-weight:600; font-size:13px; cursor:pointer; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="dot"></div>
+    <h3>Mel Sandbox Ready</h3>
+    <p>Pratinjau langsung HTML, CSS, dan JavaScript berjalan aman di ruang simulasi lokal.</p>
+    <button onclick="this.textContent='Aktif ✓ (' + new Date().toLocaleTimeString('id-ID') + ')'">Uji Interaksi</button>
+  </div>
+</body>
+</html>"""
+
+val DEFAULT_STARTERS_CHAT = listOf(
+    StarterPrompt(
+        title = "Rencana harian",
+        subtitle = "Bagi waktu fokus & jeda santai",
+        prompt = "Bantu aku membagi jadwal kerja fokus dan istirahat harian supaya tidak gampang capek."
+    ),
+    StarterPrompt(
+        title = "Tulis email",
+        subtitle = "Follow up klien singkat & sopan",
+        prompt = "Tolong buatkan draf email singkat dan profesional untuk follow up hasil rapat kemarin."
+    ),
+    StarterPrompt(
+        title = "Jelaskan kode",
+        subtitle = "StateFlow vs SharedFlow di Kotlin",
+        prompt = "Jelaskan perbedaan StateFlow dan SharedFlow di Kotlin Coroutines lengkap dengan contoh kode ringkas."
+    ),
+    StarterPrompt(
+        title = "Ide makan siang",
+        subtitle = "Menu cepat di bawah 25 menit",
+        prompt = "Berikan 3 ide menu makan siang rumahan praktis yang bisa siap di bawah 25 menit."
+    )
+)
+
+val DEFAULT_STARTERS_AGENT = listOf(
+    StarterPrompt(
+        title = "Buat kalkulator HTML",
+        subtitle = "UI glassmorphism siap pratinjau",
+        prompt = "Buatkan halaman HTML lengkap kalkulator modern bergaya glassmorphism yang bisa langsung dijalankan di Mel Sandbox."
+    ),
+    StarterPrompt(
+        title = "Rancang landing page",
+        subtitle = "Kartu produk interaktif responsif",
+        prompt = "Buatkan satu file HTML lengkap untuk kartu produk kopi lokal dengan tombol tambah ke keranjang."
+    ),
+    StarterPrompt(
+        title = "Susun rencana proyek",
+        subtitle = "Roadmap fitur & arsitektur MVP",
+        prompt = "Susun roadmap pengembangan aplikasi catatan pintar dari MVP hingga rilis beserta arsitektur datanya."
+    ),
+    StarterPrompt(
+        title = "Buat kuis interaktif",
+        subtitle = "Game tebak kuis HTML/JS",
+        prompt = "Buatkan aplikasi kuis singkat 5 pertanyaan pengetahuan umum dalam satu file HTML lengkap dengan skor."
+    )
+)

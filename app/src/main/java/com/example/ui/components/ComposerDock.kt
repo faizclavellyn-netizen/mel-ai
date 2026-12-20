@@ -1,0 +1,608 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.AppMode
+import com.example.data.MelModelMode
+import com.example.data.PendingAttachment
+import com.example.ui.theme.AgentCyan
+import com.example.ui.theme.AgentOrange
+import com.example.ui.theme.AgentSky
+import com.example.ui.theme.AgentTeal
+import com.example.ui.theme.MelCyan
+import com.example.ui.theme.MelPink
+import com.example.ui.theme.MelTheme
+import com.example.ui.theme.MelViolet
+import com.example.ui.theme.PlusJakartaSansFontFamily
+
+@Composable
+fun ComposerDock(
+    inputText: String,
+    appMode: AppMode,
+    modelMode: MelModelMode,
+    attachments: List<PendingAttachment>,
+    isGenerating: Boolean,
+    isRecordingVoice: Boolean,
+    onInputChange: (String) -> Unit,
+    onModeChange: (AppMode) -> Unit,
+    onModelChange: (MelModelMode) -> Unit,
+    onPickCamera: () -> Unit,
+    onPickGallery: () -> Unit,
+    onPickFile: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onVoiceClick: () -> Unit,
+    onSendOrStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    val isAgent = appMode == AppMode.AGENT
+    var attachMenuOpen by remember { mutableStateOf(false) }
+    var modelMenuOpen by remember { mutableStateOf(false) }
+
+    val attachRotate by animateFloatAsState(if (attachMenuOpen) 45f else 0f, spring(dampingRatio = 0.65f), label = "attachRot")
+    val modelChevronRotate by animateFloatAsState(if (modelMenuOpen) 180f else 0f, spring(dampingRatio = 0.65f), label = "modelChev")
+
+    val infinite = rememberInfiniteTransition(label = "composerGlow")
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.52f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
+        label = "glowPulse"
+    )
+    val glowShift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 180f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Reverse),
+        label = "glowShift"
+    )
+    val voiceRingScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "voicePulse"
+    )
+
+    val glowStart by animateColorAsState(if (isAgent) AgentCyan else MelCyan, tween(420), label = "g1")
+    val glowMid by animateColorAsState(if (isAgent) AgentSky else MelViolet, tween(420), label = "g2")
+    val glowEnd by animateColorAsState(if (isAgent) AgentOrange else MelPink, tween(420), label = "g3")
+
+    val canSend = isGenerating || inputText.isNotBlank() || attachments.isNotEmpty()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 720.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Mode Switcher Pill: Percakapan | Agent
+            ModeSwitcherPill(
+                appMode = appMode,
+                onModeChange = onModeChange
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            // Composer Container with Pulsing Multi-Color Aura Behind Top Edge
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .height(44.dp)
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-12).dp)
+                        .alpha(glowPulse * if (colors.isDark) 0.72f else 0.85f)
+                        .blur(20.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(glowStart, glowMid, glowEnd),
+                                start = Offset(glowShift, 0f),
+                                end = Offset(glowShift + 520f, 40f)
+                            )
+                        )
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = colors.glassComposer,
+                    shadowElevation = if (colors.isDark) 0.dp else 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, colors.borderHairline, RoundedCornerShape(26.dp))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)
+                    ) {
+                        // Attachment Tray
+                        if (attachments.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                attachments.forEach { att ->
+                                    AttachmentChip(
+                                        attachment = att,
+                                        onRemove = { onRemoveAttachment(att.id) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Expanding Text Input
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            if (inputText.isEmpty()) {
+                                Text(
+                                    text = if (isAgent) "Beri tugas untuk Mel Agent…" else "Tulis sesuatu untuk Mel",
+                                    color = colors.textMuted,
+                                    fontSize = 15.sp,
+                                    fontFamily = PlusJakartaSansFontFamily
+                                )
+                            }
+                            BasicTextField(
+                                value = inputText,
+                                onValueChange = onInputChange,
+                                maxLines = 6,
+                                textStyle = TextStyle(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 15.sp,
+                                    lineHeight = 22.sp,
+                                    color = colors.textPrimary
+                                ),
+                                cursorBrush = SolidColor(if (isAgent) AgentOrange else colors.textPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 26.dp)
+                                    .testTag("composer_input")
+                            )
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+
+                        // Toolbar Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                // Attach Button + Dropdown Menu
+                                Box {
+                                    IconButton(
+                                        onClick = { attachMenuOpen = true },
+                                        modifier = Modifier.testTag("attach_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "Lampirkan",
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .rotate(attachRotate)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = attachMenuOpen,
+                                        onDismissRequest = { attachMenuOpen = false },
+                                        containerColor = colors.glassMenu
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Kamera") },
+                                            leadingIcon = { Icon(Icons.Rounded.CameraAlt, contentDescription = null) },
+                                            onClick = {
+                                                attachMenuOpen = false
+                                                onPickCamera()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Gambar Galeri") },
+                                            leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                            onClick = {
+                                                attachMenuOpen = false
+                                                onPickGallery()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("File") },
+                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                            onClick = {
+                                                attachMenuOpen = false
+                                                onPickFile()
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Model Picker Pill
+                                Box {
+                                    Surface(
+                                        onClick = { modelMenuOpen = true },
+                                        shape = CircleShape,
+                                        color = colors.bgHover,
+                                        modifier = Modifier.testTag("model_picker_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = 38.dp)
+                                                .padding(horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = modelMode.displayName,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.textSecondary,
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                maxLines = 1
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                contentDescription = "Pilih model",
+                                                tint = colors.textMuted,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .rotate(modelChevronRotate)
+                                            )
+                                        }
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = modelMenuOpen,
+                                        onDismissRequest = { modelMenuOpen = false },
+                                        containerColor = colors.glassMenu
+                                    ) {
+                                        MelModelMode.entries.forEach { option ->
+                                            val selected = option == modelMode
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = option.displayName,
+                                                            fontWeight = FontWeight.Medium,
+                                                            fontSize = 13.5.sp,
+                                                            color = colors.textPrimary
+                                                        )
+                                                        Text(
+                                                            text = "${option.description} · -${option.creditCost} kredit",
+                                                            fontSize = 11.5.sp,
+                                                            color = colors.textMuted
+                                                        )
+                                                    }
+                                                },
+                                                trailingIcon = {
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Terpilih",
+                                                            tint = colors.textPrimary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    modelMenuOpen = false
+                                                    onModelChange(option)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Right Tools: Voice + Send/Stop
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (isRecordingVoice) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .scale(voiceRingScale)
+                                                .clip(CircleShape)
+                                                .background(MelPink.copy(alpha = 0.28f))
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onVoiceClick,
+                                        modifier = Modifier.testTag("voice_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Mic,
+                                            contentDescription = if (isRecordingVoice) "Hentikan dikte" else "Dikte suara",
+                                            tint = if (isRecordingVoice) MelPink else colors.textSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = onSendOrStop,
+                                    enabled = canSend,
+                                    modifier = Modifier.testTag("send_button")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .alpha(if (canSend) 1f else 0.34f)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isAgent && canSend) {
+                                                    Brush.linearGradient(listOf(AgentTeal, AgentOrange))
+                                                } else {
+                                                    Brush.linearGradient(listOf(colors.accentSolid, colors.accentSolid))
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isGenerating) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                                            contentDescription = if (isGenerating) "Hentikan" else "Kirim pesan",
+                                            tint = if (isAgent && canSend) Color.White else colors.textInverse,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(5.dp))
+
+            Text(
+                text = "©2028 MEL AI | RIZVERSE.ID",
+                fontSize = 10.5.sp,
+                color = colors.textMuted,
+                letterSpacing = 0.4.sp,
+                fontFamily = PlusJakartaSansFontFamily
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeSwitcherPill(
+    appMode: AppMode,
+    onModeChange: (AppMode) -> Unit
+) {
+    val colors = MelTheme.colors
+    val isAgent = appMode == AppMode.AGENT
+    val pillWidth = 236.dp
+    val thumbOffset by animateDpAsState(
+        targetValue = if (isAgent) 114.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "modeThumb"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(pillWidth)
+            .clip(CircleShape)
+            .background(colors.glassSurface)
+            .border(1.dp, colors.borderHairline, CircleShape)
+            .padding(3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(114.dp)
+                .height(34.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isAgent) {
+                        Brush.linearGradient(
+                            listOf(AgentCyan.copy(alpha = 0.25f), AgentOrange.copy(alpha = 0.28f))
+                        )
+                    } else {
+                        Brush.linearGradient(listOf(colors.glassSurfaceHover, colors.glassSurfaceHover))
+                    }
+                )
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            ModePillTab(
+                label = "Percakapan",
+                icon = Icons.Rounded.ChatBubbleOutline,
+                selected = !isAgent,
+                onClick = { onModeChange(AppMode.CHAT) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("mode_chat_button")
+            )
+            ModePillTab(
+                label = "Agent",
+                icon = Icons.Rounded.Terminal,
+                selected = isAgent,
+                onClick = { onModeChange(AppMode.AGENT) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("mode_agent_button")
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModePillTab(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) colors.textPrimary else colors.textMuted,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) colors.textPrimary else colors.textMuted,
+            fontFamily = PlusJakartaSansFontFamily,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun AttachmentChip(
+    attachment: PendingAttachment,
+    onRemove: () -> Unit
+) {
+    val colors = MelTheme.colors
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colors.bgHover,
+        modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(10.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (attachment.imageBitmap != null) {
+                Image(
+                    bitmap = attachment.imageBitmap.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = attachment.name,
+                fontSize = 12.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 120.dp)
+            )
+            IconButton(onClick = onRemove) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus lampiran",
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}

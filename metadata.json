@@ -1,0 +1,6 @@
+{
+  "name": "Mel AI",
+  "description": "Asisten AI percakapan modern bergaya liquid glass dengan animasi Mel Blob interaktif, mode Percakapan & Agent, dukungan multimodal, dan riwayat percakapan tersinkronisasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1177 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.signOutUser
+import com.example.data.AppMode
+import com.example.data.BlobMood
+import com.example.data.ChatMessageDoc
+import com.example.data.DEFAULT_STARTERS_AGENT
+import com.example.data.DEFAULT_STARTERS_CHAT
+import com.example.data.MAX_MEL_CREDITS
+import com.example.data.PendingAttachment
+import com.example.data.StarterPrompt
+import com.example.ui.MelViewModel
+import com.example.ui.StreamState
+import com.example.ui.components.ChainOfThoughtTimeline
+import com.example.ui.components.ComposerDock
+import com.example.ui.components.LiquidBackdrop
+import com.example.ui.components.MarkdownText
+import com.example.ui.components.MelBlobCanvas
+import com.example.ui.components.MelMiniBlobAvatar
+import com.example.ui.components.ProfileSheet
+import com.example.ui.components.SandboxBottomSheet
+import com.example.ui.components.SidebarDrawerContent
+import com.example.ui.components.initialsOf
+import com.example.ui.formatTimeShort
+import com.example.ui.theme.MelCyan
+import com.example.ui.theme.MelPink
+import com.example.ui.theme.MelTheme
+import com.example.ui.theme.MelViolet
+import com.example.ui.theme.NewsreaderFontFamily
+import com.example.ui.theme.PlusJakartaSansFontFamily
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.UUID
+
+@Composable
+fun MelChatScreen(
+    viewModel: MelViewModel
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+
+    val colors = MelTheme.colors
+    val isAgent = uiState.appMode == AppMode.AGENT
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var showProfileSheet by remember { mutableStateOf(false) }
+
+    // Text-to-Speech (id-ID)
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = Locale.forLanguageTag("id-ID")
+            }
+        }
+        tts = engine
+        onDispose {
+            engine.stop()
+            engine.shutdown()
+        }
+    }
+
+    // Speech-to-Text dictation helper
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else null
+    }
+    DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { viewModel.setVoiceRecording(false) }
+            override fun onError(error: Int) {
+                viewModel.setVoiceRecording(false)
+                viewModel.showToast("Gagal mengenali suara")
+            }
+            override fun onResults(results: Bundle?) {
+                viewModel.setVoiceRecording(false)
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull()
+                if (!text.isNullOrBlank()) viewModel.appendVoiceTranscript(text)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        onDispose {
+            speechRecognizer?.destroy()
+        }
+    }
+
+    fun startDictation() {
+        val sr = speechRecognizer ?: run {
+            viewModel.showToast("Dikte suara belum tersedia di perangkat ini")
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bicara untuk Mel AI…")
+        }
+        viewModel.setVoiceRecording(true)
+        viewModel.showToast("Mendengarkan…")
+        sr.startListening(intent)
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startDictation() else viewModel.showToast("Izin mikrofon diperlukan untuk dikte suara")
+    }
+
+    // Zero-permission Photo Picker (Google Play compliant)
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)
+    ) { uris ->
+        uris.forEach { uri ->
+            val bmp = decodeBitmapFromUri(context, uri)
+            if (bmp != null) {
+                viewModel.addAttachment(
+                    PendingAttachment(
+                        id = UUID.randomUUID().toString(),
+                        name = queryFileName(context, uri) ?: "gambar.jpg",
+                        mimeType = "image/jpeg",
+                        imageBitmap = bmp
+                    )
+                )
+            }
+        }
+    }
+
+    // Camera capture preview (with runtime CAMERA permission)
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) {
+            viewModel.addAttachment(
+                PendingAttachment(
+                    id = UUID.randomUUID().toString(),
+                    name = "kamera_${System.currentTimeMillis() % 10000}.jpg",
+                    mimeType = "image/jpeg",
+                    imageBitmap = bitmap
+                )
+            )
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) cameraLauncher.launch(null)
+        else viewModel.showToast("Izin kamera diperlukan untuk memotret")
+    }
+
+    // Zero-permission File Picker via Storage Access Framework
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = queryFileName(context, uri) ?: "dokumen.txt"
+            val mime = context.contentResolver.getType(uri) ?: "text/plain"
+            val textContent = readTextSafeFromUri(context, uri)
+            viewModel.addAttachment(
+                PendingAttachment(
+                    id = UUID.randomUUID().toString(),
+                    name = fileName,
+                    mimeType = mime,
+                    textContent = textContent
+                )
+            )
+            viewModel.showToast("Lampiran $fileName ditambahkan")
+        }
+    }
+
+    fun copyToClipboard(text: String, feedback: String = "Jawaban disalin") {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Mel AI", text))
+        viewModel.showToast(feedback)
+    }
+
+    fun speakText(raw: String) {
+        val engine = tts ?: return
+        val plain = raw
+            .replace(Regex("```[\\s\\S]*?```"), "cuplikan kode")
+            .replace(Regex("[*_`#>]"), "")
+            .trim()
+        if (plain.isNotEmpty()) {
+            engine.speak(plain, TextToSpeech.QUEUE_FLUSH, null, "mel_tts")
+            viewModel.showToast("Membacakan jawaban…")
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isExpandedTablet = maxWidth >= 840.dp
+
+        val mainWorkspace: @Composable (showMenuBtn: Boolean) -> Unit = { showMenuBtn ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                LiquidBackdrop(isAgentMode = isAgent)
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Top Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (showMenuBtn) {
+                                IconButton(
+                                    onClick = { scope.launch { drawerState.open() } },
+                                    modifier = Modifier.testTag("open_sidebar_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Menu,
+                                        contentDescription = "Buka riwayat percakapan",
+                                        tint = colors.textSecondary
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(if (showMenuBtn) 2.dp else 10.dp))
+                            Text(
+                                text = "Mel AI",
+                                style = TextStyle(
+                                    fontFamily = NewsreaderFontFamily,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                            )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedVisibility(
+                                visible = isAgent,
+                                enter = fadeIn() + scaleIn(),
+                                exit = fadeOut() + scaleOut()
+                            ) {
+                                IconButton(
+                                    onClick = { viewModel.toggleSandbox() },
+                                    modifier = Modifier.testTag("open_sandbox_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Terminal,
+                                        contentDescription = "Buka Mel Sandbox",
+                                        tint = colors.textPrimary
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { viewModel.startNewChat() },
+                                modifier = Modifier.testTag("top_new_chat_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EditNote,
+                                    contentDescription = "Obrolan baru",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { showProfileSheet = true },
+                                modifier = Modifier.testTag("profile_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.sweepGradient(listOf(MelCyan, MelViolet, MelPink, MelCyan)))
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF191F2E)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = initialsOf(profile?.displayName ?: viewModel.userDisplayName),
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = PlusJakartaSansFontFamily
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Error Banner
+                    AnimatedVisibility(visible = !uiState.errorBanner.isNullOrBlank()) {
+                        Surface(
+                            color = colors.danger.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .border(1.dp, colors.danger.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = uiState.errorBanner.orEmpty(),
+                                    color = colors.danger,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.weight(1f),
+                                    fontFamily = PlusJakartaSansFontFamily
+                                )
+                                IconButton(onClick = { viewModel.clearError() }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Tutup pesan error",
+                                        tint = colors.danger,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Main Content: Hero Empty State OR Active Thread
+                    val showEmptyHero = uiState.activeConversationId == null &&
+                        messages.isEmpty() &&
+                        uiState.streamState is StreamState.Idle
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (showEmptyHero) {
+                            HeroEmptyStage(
+                                mood = uiState.blobMood,
+                                isAgentMode = isAgent,
+                                isDarkMode = colors.isDark,
+                                onBlobClick = { viewModel.triggerHappyBlob() },
+                                onStarterClick = { starter -> viewModel.sendOrStop(starter.prompt) }
+                            )
+                        } else {
+                            ActiveChatThread(
+                                messages = messages,
+                                streamState = uiState.streamState,
+                                activeConvId = uiState.activeConversationId,
+                                isAgentMode = isAgent,
+                                editingMessageId = uiState.editingMessageId,
+                                expandedCotIds = uiState.expandedCotMessageIds,
+                                onCopyText = { copyToClipboard(it) },
+                                onCopyCode = { copyToClipboard(it, "Kode disalin") },
+                                onPreviewCode = { lang, code -> viewModel.openCodeInSandbox(lang, code) },
+                                onLike = { msg -> viewModel.toggleFeedback(msg, 1) },
+                                onDislike = { msg -> viewModel.toggleFeedback(msg, -1) },
+                                onSpeak = { speakText(it) },
+                                onRegenerate = { viewModel.regenerateLastReply() },
+                                onStartEdit = { viewModel.startEditingMessage(it) },
+                                onSaveEdit = { msg, text -> viewModel.editAndResendMessage(msg, text) },
+                                onToggleCot = { viewModel.toggleCotForMessage(it) },
+                                onToggleStreamingCot = { viewModel.toggleStreamingCotExpanded() }
+                            )
+                        }
+
+                        // Floating Toast Pill
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !uiState.toastMessage.isNullOrBlank(),
+                            enter = fadeIn() + slideInVertically { it / 2 },
+                            exit = fadeOut() + slideOutVertically { it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.accentSolid,
+                                shadowElevation = 6.dp
+                            ) {
+                                Text(
+                                    text = uiState.toastMessage.orEmpty(),
+                                    color = colors.textInverse,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Floating Composer
+                    ComposerDock(
+                        inputText = uiState.inputText,
+                        appMode = uiState.appMode,
+                        modelMode = uiState.modelMode,
+                        attachments = uiState.attachments,
+                        isGenerating = uiState.streamState !is StreamState.Idle,
+                        isRecordingVoice = uiState.isRecordingVoice,
+                        onInputChange = { viewModel.onInputChange(it) },
+                        onModeChange = { viewModel.setAppMode(it) },
+                        onModelChange = { viewModel.setModelMode(it) },
+                        onPickCamera = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                cameraLauncher.launch(null)
+                            } else {
+                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        onPickGallery = {
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onPickFile = {
+                            fileLauncher.launch(
+                                arrayOf("text/*", "application/json", "application/xml", "text/csv", "text/markdown")
+                            )
+                        },
+                        onRemoveAttachment = { viewModel.removeAttachment(it) },
+                        onVoiceClick = {
+                            if (uiState.isRecordingVoice) {
+                                speechRecognizer?.stopListening()
+                                viewModel.setVoiceRecording(false)
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                startDictation()
+                            } else {
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onSendOrStop = { viewModel.sendOrStop() }
+                    )
+                }
+            }
+        }
+
+        if (isExpandedTablet) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                SidebarDrawerContent(
+                    conversations = conversations,
+                    activeConversationId = uiState.activeConversationId,
+                    searchQuery = uiState.searchQuery,
+                    isDarkMode = colors.isDark,
+                    isAgentMode = isAgent,
+                    showCloseButton = false,
+                    onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
+                    onNewChat = { viewModel.startNewChat() },
+                    onSelectConversation = { viewModel.selectConversation(it) },
+                    onRenameConversation = { id, title -> viewModel.renameConversation(id, title) },
+                    onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
+                    onDeleteConversation = { viewModel.deleteConversation(it) },
+                    onToggleTheme = { viewModel.toggleTheme() },
+                    onCloseDrawer = {}
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    mainWorkspace(false)
+                }
+            }
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                scrimColor = Color.Black.copy(alpha = 0.42f),
+                drawerContent = {
+                    SidebarDrawerContent(
+                        conversations = conversations,
+                        activeConversationId = uiState.activeConversationId,
+                        searchQuery = uiState.searchQuery,
+                        isDarkMode = colors.isDark,
+                        isAgentMode = isAgent,
+                        showCloseButton = true,
+                        onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
+                        onNewChat = {
+                            viewModel.startNewChat()
+                            scope.launch { drawerState.close() }
+                        },
+                        onSelectConversation = { id ->
+                            viewModel.selectConversation(id)
+                            scope.launch { drawerState.close() }
+                        },
+                        onRenameConversation = { id, title -> viewModel.renameConversation(id, title) },
+                        onTogglePinConversation = { id, pinned -> viewModel.togglePinConversation(id, pinned) },
+                        onDeleteConversation = { viewModel.deleteConversation(it) },
+                        onToggleTheme = { viewModel.toggleTheme() },
+                        onCloseDrawer = { scope.launch { drawerState.close() } }
+                    )
+                }
+            ) {
+                mainWorkspace(true)
+            }
+        }
+    }
+
+    if (showProfileSheet) {
+        ProfileSheet(
+            displayName = profile?.displayName ?: viewModel.userDisplayName,
+            email = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail,
+            credits = profile?.credits ?: MAX_MEL_CREDITS,
+            currentModel = uiState.modelMode,
+            onResetCredits = { viewModel.resetCredits() },
+            onSignOut = {
+                showProfileSheet = false
+                viewModel.stopGeneration()
+                signOutUser(credentialManager, scope)
+            },
+            onDismiss = { showProfileSheet = false }
+        )
+    }
+
+    if (uiState.sandbox.visible) {
+        SandboxBottomSheet(
+            state = uiState.sandbox,
+            onSelectTab = { viewModel.selectSandboxTab(it) },
+            onRunCommand = { viewModel.runSandboxCommand(it) },
+            onCopyCode = { copyToClipboard(uiState.sandbox.code, "Kode workspace disalin") },
+            onDismiss = { viewModel.closeSandbox() }
+        )
+    }
+}
+
+@Composable
+private fun HeroEmptyStage(
+    mood: BlobMood,
+    isAgentMode: Boolean,
+    isDarkMode: Boolean,
+    onBlobClick: () -> Unit,
+    onStarterClick: (StarterPrompt) -> Unit
+) {
+    val colors = MelTheme.colors
+    val starters = if (isAgentMode) DEFAULT_STARTERS_AGENT else DEFAULT_STARTERS_CHAT
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        MelBlobCanvas(
+            mood = mood,
+            isAgentMode = isAgentMode,
+            isDarkMode = isDarkMode,
+            size = 224.dp,
+            onClick = onBlobClick
+        )
+
+        Text(
+            text = if (isAgentMode) "Apa yang ingin dibangun Mel Agent hari ini?" else "Haii, Ada yang bisa Mel bantu Hari Ini?",
+            style = TextStyle(
+                fontFamily = NewsreaderFontFamily,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                color = colors.textPrimary,
+                letterSpacing = (-0.4).sp
+            ),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .widthIn(max = 360.dp)
+                .padding(horizontal = 8.dp)
+        )
+
+        Spacer(Modifier.height(22.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            starters.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { starter ->
+                        Surface(
+                            onClick = { onStarterClick(starter) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.glassSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, colors.borderHairline, RoundedCornerShape(18.dp))
+                                .testTag("starter_card")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                Text(
+                                    text = starter.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = starter.subtitle,
+                                    fontSize = 11.5.sp,
+                                    color = colors.textMuted,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    maxLines = 2,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveChatThread(
+    messages: List<ChatMessageDoc>,
+    streamState: StreamState,
+    activeConvId: String?,
+    isAgentMode: Boolean,
+    editingMessageId: String?,
+    expandedCotIds: Set<String>,
+    onCopyText: (String) -> Unit,
+    onCopyCode: (String) -> Unit,
+    onPreviewCode: (String, String) -> Unit,
+    onLike: (ChatMessageDoc) -> Unit,
+    onDislike: (ChatMessageDoc) -> Unit,
+    onSpeak: (String) -> Unit,
+    onRegenerate: () -> Unit,
+    onStartEdit: (String?) -> Unit,
+    onSaveEdit: (ChatMessageDoc, String) -> Unit,
+    onToggleCot: (String) -> Unit,
+    onToggleStreamingCot: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val colors = MelTheme.colors
+    val hasStreamForConv = (streamState is StreamState.Thinking && streamState.conversationId == activeConvId) ||
+        (streamState is StreamState.Streaming && streamState.conversationId == activeConvId)
+
+    val streamTextLength = (streamState as? StreamState.Streaming)?.partialText?.length ?: 0
+
+    LaunchedEffect(messages.size, streamState is StreamState.Thinking, streamTextLength / 80) {
+        val total = messages.size + if (hasStreamForConv) 1 else 0
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        itemsIndexed(messages, key = { _, msg -> msg.id }) { idx, msg ->
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
+                    if (msg.role == "user") {
+                        UserMessageItem(
+                            message = msg,
+                            isEditing = editingMessageId == msg.id,
+                            onStartEdit = { onStartEdit(msg.id) },
+                            onCancelEdit = { onStartEdit(null) },
+                            onSaveEdit = { newText -> onSaveEdit(msg, newText) }
+                        )
+                    } else {
+                        val isLast = idx == messages.lastIndex && !hasStreamForConv
+                        AssistantMessageItem(
+                            message = msg,
+                            isLast = isLast,
+                            isAgentMode = isAgentMode,
+                            cotExpanded = msg.id in expandedCotIds,
+                            onToggleCot = { onToggleCot(msg.id) },
+                            onCopyText = { onCopyText(msg.text) },
+                            onCopyCode = onCopyCode,
+                            onPreviewCode = onPreviewCode,
+                            onLike = { onLike(msg) },
+                            onDislike = { onDislike(msg) },
+                            onSpeak = { onSpeak(msg.text) },
+                            onRegenerate = onRegenerate
+                        )
+                    }
+                }
+            }
+        }
+
+        if (hasStreamForConv) {
+            item(key = "streaming_bubble") {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 720.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val isThinking = streamState is StreamState.Thinking
+                        MelMiniBlobAvatar(
+                            mood = if (isThinking) BlobMood.THINKING else BlobMood.SPEAKING,
+                            isAgentMode = isAgentMode,
+                            showThinkingHalo = isThinking,
+                            size = 28.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mel AI",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                fontFamily = PlusJakartaSansFontFamily
+                            )
+                            when (streamState) {
+                                is StreamState.Thinking -> {
+                                    if (streamState.steps.isNotEmpty()) {
+                                        ChainOfThoughtTimeline(
+                                            steps = streamState.steps,
+                                            activeStepIndex = streamState.activeStepIndex,
+                                            isThinking = true,
+                                            expanded = streamState.expanded,
+                                            durationText = null,
+                                            isAgentMode = isAgentMode,
+                                            onToggleExpand = onToggleStreamingCot
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Sedang menyusun jawaban…",
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 13.5.sp,
+                                            color = colors.textMuted,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        )
+                                    }
+                                }
+                                is StreamState.Streaming -> {
+                                    if (streamState.steps.isNotEmpty()) {
+                                        ChainOfThoughtTimeline(
+                                            steps = streamState.steps,
+                                            activeStepIndex = streamState.steps.size,
+                                            isThinking = false,
+                                            expanded = streamState.cotExpanded,
+                                            durationText = streamState.durationText,
+                                            isAgentMode = isAgentMode,
+                                            onToggleExpand = onToggleStreamingCot
+                                        )
+                                    }
+                                    MarkdownText(
+                                        markdown = streamState.partialText,
+                                        isStreaming = true,
+                                        onCopyCode = onCopyCode,
+                                        onPreviewCode = onPreviewCode
+                                    )
+                                }
+                                StreamState.Idle -> {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserMessageItem(
+    message: ChatMessageDoc,
+    isEditing: Boolean,
+    onStartEdit: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onSaveEdit: (String) -> Unit
+) {
+    val colors = MelTheme.colors
+    var editDraft by remember(message.id, isEditing) { mutableStateOf(message.text) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End
+    ) {
+        if (isEditing) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = colors.glassComposer,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editDraft,
+                        onValueChange = { editDraft = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        OutlinedButton(onClick = onCancelEdit) {
+                            Text("Batal")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { onSaveEdit(editDraft) }) {
+                            Text("Simpan & Kirim")
+                        }
+                    }
+                }
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp,
+                    bottomStart = 22.dp,
+                    bottomEnd = 6.dp
+                ),
+                color = colors.glassUserBubble,
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .border(
+                        1.dp,
+                        colors.borderHairline,
+                        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)
+                    )
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
+                    if (message.attachmentLabels.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        ) {
+                            message.attachmentLabels.take(3).forEach { label ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.bgHover,
+                                    modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Description,
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.5.sp,
+                                            color = colors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 120.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = message.text,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        color = colors.textPrimary,
+                        fontFamily = PlusJakartaSansFontFamily
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .padding(top = 2.dp, end = 2.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onStartEdit)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "Edit pesan",
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Edit",
+                    fontSize = 11.5.sp,
+                    color = colors.textMuted,
+                    fontFamily = PlusJakartaSansFontFamily
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantMessageItem(
+    message: ChatMessageDoc,
+    isLast: Boolean,
+    isAgentMode: Boolean,
+    cotExpanded: Boolean,
+    onToggleCot: () -> Unit,
+    onCopyText: () -> Unit,
+    onCopyCode: (String) -> Unit,
+    onPreviewCode: (String, String) -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onSpeak: () -> Unit,
+    onRegenerate: () -> Unit
+) {
+    val colors = MelTheme.colors
+    val timeText = remember(message.seq, message.createdAt) {
+        val ms = message.createdAt?.toDate()?.time ?: message.seq
+        if (ms > 0) formatTimeShort(ms) else ""
+    }
+    val cotSteps = remember(message.cotSummary) {
+        message.cotSummary.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        MelMiniBlobAvatar(
+            mood = if (isLast && message.liked == 1) BlobMood.HAPPY else BlobMood.IDLE,
+            isAgentMode = isAgentMode,
+            showThinkingHalo = false,
+            size = 28.dp
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Mel AI",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    fontFamily = PlusJakartaSansFontFamily
+                )
+                if (timeText.isNotEmpty()) {
+                    Text(
+                        text = timeText,
+                        fontSize = 11.5.sp,
+                        color = colors.textMuted,
+                        fontFamily = PlusJakartaSansFontFamily
+                    )
+                }
+            }
+
+            if (cotSteps.isNotEmpty()) {
+                ChainOfThoughtTimeline(
+                    steps = cotSteps,
+                    activeStepIndex = cotSteps.size,
+                    isThinking = false,
+                    expanded = cotExpanded,
+                    durationText = message.cotDurationText.ifBlank { null },
+                    isAgentMode = isAgentMode,
+                    onToggleExpand = onToggleCot
+                )
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
+
+            MarkdownText(
+                markdown = message.text,
+                isStreaming = false,
+                onCopyCode = onCopyCode,
+                onPreviewCode = onPreviewCode
+            )
+
+            // Action Bar
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onCopyText) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Salin jawaban",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(onClick = onLike) {
+                    Icon(
+                        imageVector = if (message.liked == 1) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                        contentDescription = "Suka jawaban ini",
+                        tint = if (message.liked == 1) colors.textPrimary else colors.textMuted,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(onClick = onDislike) {
+                    Icon(
+                        imageVector = if (message.liked == -1) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
+                        contentDescription = "Kurang sesuai",
+                        tint = if (message.liked == -1) colors.textPrimary else colors.textMuted,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(onClick = onSpeak) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = "Bacakan teks",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (isLast) {
+                    IconButton(onClick = onRegenerate) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Buat ulang jawaban",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+    }
+} catch (_: Exception) {
+    null
+}
+
+private fun queryFileName(context: Context, uri: Uri): String? = try {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+} catch (_: Exception) {
+    null
+}
+
+private fun readTextSafeFromUri(context: Context, uri: Uri): String? = try {
+    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+        reader.readText().take(12_000)
+    }
+} catch (_: Exception) {
+    null
+}

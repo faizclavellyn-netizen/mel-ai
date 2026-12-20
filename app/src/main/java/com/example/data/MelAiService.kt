@@ -1,0 +1,263 @@
+package com.example.data
+
+import android.graphics.Bitmap
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+
+private const val AI_TAG = "MelAiService"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+private const val SYSTEM_PROMPT_CHAT = """Kamu adalah Mel, asisten AI cerdas, hangat, ramah, dan sangat membantu dari Mel AI.
+Jawab menggunakan Bahasa Indonesia yang natural, jernih, ringkas, dan terstruktur (kecuali pengguna meminta bahasa lain).
+Gunakan format Markdown rapi (poin, penomoran, teks tebal, atau blok kode dengan label bahasa seperti ```kotlin, ```html, ```python, ```tsx) saat membantu memperjelas jawaban.
+Hindari basa-basi berlebihan dan langsung berikan solusi praktis."""
+
+private const val SYSTEM_PROMPT_AGENT = """Kamu adalah Mel Agent, asisten AI eksekusi otonom yang bekerja di lingkungan Mel Sandbox (HTML/CSS/JS live preview & terminal simulasi).
+Jawab dalam Bahasa Indonesia yang terstruktur seperti seorang senior engineer:
+1. Berikan ringkasan langkah rencana yang singkat.
+2. Saat diminta membuat UI, web app, kalkulator, kartu produk, game, atau halaman interaktif, SELALU berikan satu blok kode ```html ... ``` yang utuh dan mandiri (lengkap dengan <style> dan <script>) agar pengguna dapat langsung menjalankannya lewat tombol Pratinjau di Mel Sandbox.
+3. Jaga kode tetap bersih, modern, responsif untuk layar ponsel, dan bebas error."""
+
+class MelAiService {
+
+    private fun buildModel(
+        modelName: String,
+        level: ThinkingLevel,
+        systemInstructionText: String
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = content {
+            text(systemInstructionText)
+        }
+    )
+
+    private val chatQuantum4 by lazy {
+        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, SYSTEM_PROMPT_CHAT)
+    }
+    private val chatQuantum35 by lazy {
+        buildModel("gemini-3.8-flash", ThinkingLevel.LOW, SYSTEM_PROMPT_CHAT)
+    }
+    private val chatLyria3 by lazy {
+        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, SYSTEM_PROMPT_CHAT)
+    }
+
+    private val agentQuantum4 by lazy {
+        buildModel("gemini-4-hydrogen", ThinkingLevel.LOW, SYSTEM_PROMPT_AGENT)
+    }
+    private val agentQuantum35 by lazy {
+        buildModel("gemini-3.8-flash", ThinkingLevel.LOW, SYSTEM_PROMPT_AGENT)
+    }
+    private val agentLyria3 by lazy {
+        buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, SYSTEM_PROMPT_AGENT)
+    }
+
+    private val titleModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 40
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text("Buatkan judul percakapan singkat dalam Bahasa Indonesia (maksimal 5 kata, tanpa tanda kutip, tanpa titik akhir).")
+            }
+        )
+    }
+
+    private fun primaryModelFor(appMode: AppMode, modelMode: MelModelMode): GenerativeModel =
+        when (appMode) {
+            AppMode.CHAT -> when (modelMode) {
+                MelModelMode.MEL_4_QUANTUM -> chatQuantum4
+                MelModelMode.MEL_35_QUANTUM -> chatQuantum35
+                MelModelMode.MEL_3_LYRIA -> chatLyria3
+            }
+            AppMode.AGENT -> when (modelMode) {
+                MelModelMode.MEL_4_QUANTUM -> agentQuantum4
+                MelModelMode.MEL_35_QUANTUM -> agentQuantum35
+                MelModelMode.MEL_3_LYRIA -> agentLyria3
+            }
+        }
+
+    private fun fallbackModelFor(appMode: AppMode): GenerativeModel =
+        if (appMode == AppMode.AGENT) agentLyria3 else chatLyria3
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        if (primary === fallback) {
+            return withTimeout(FALLBACK_TIMEOUT_MS) { block(primary) }
+        }
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(AI_TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(AI_TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    suspend fun streamReply(
+        appMode: AppMode,
+        modelMode: MelModelMode,
+        priorHistory: List<ChatMessageDoc>,
+        userPrompt: String,
+        attachments: List<PendingAttachment>,
+        onFirstChunk: () -> Unit,
+        onTextUpdate: (String) -> Unit
+    ): String {
+        val primary = primaryModelFor(appMode, modelMode)
+        val fallback = fallbackModelFor(appMode)
+
+        val historyContents: List<Content> = priorHistory
+            .filter { it.text.isNotBlank() }
+            .takeLast(24)
+            .map { msg ->
+                val role = if (msg.role == "assistant") "model" else "user"
+                content(role) { text(msg.text) }
+            }
+
+        val attachmentContext = attachments
+            .filter { !it.textContent.isNullOrBlank() }
+            .joinToString("\n\n") { att ->
+                "--- Isi lampiran: ${att.name} ---\n${att.textContent?.take(12000)}"
+            }
+
+        val finalPromptText = buildString {
+            if (userPrompt.isNotBlank()) {
+                append(userPrompt.trim())
+            } else {
+                append("Mohon analisis dan jelaskan lampiran yang saya kirimkan.")
+            }
+            if (attachmentContext.isNotBlank()) {
+                append("\n\n")
+                append(attachmentContext)
+            }
+        }
+
+        val userContent: Content = content("user") {
+            attachments.forEach { att ->
+                val bmp = att.imageBitmap
+                if (bmp != null) {
+                    image(scaleBitmapIfNeeded(bmp))
+                }
+            }
+            text(finalPromptText)
+        }
+
+        return runWithFallback(primary, fallback) { model ->
+            val chat = model.startChat(history = historyContents)
+            val buffer = StringBuilder()
+            var emittedFirst = false
+            chat.sendMessageStream(userContent).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    if (!emittedFirst) {
+                        emittedFirst = true
+                        onFirstChunk()
+                    }
+                    buffer.append(delta)
+                    onTextUpdate(buffer.toString())
+                }
+            }
+            buffer.toString()
+        }
+    }
+
+    suspend fun generateConversationTitle(prompt: String): String {
+        val clean = prompt.trim().take(200)
+        if (clean.isBlank()) return "Obrolan baru"
+        return try {
+            withTimeout(10_000L) {
+                val res = titleModel.generateContent(clean).text
+                    ?.replace("\"", "")
+                    ?.trim()
+                    ?.removeSuffix(".")
+                    ?.take(60)
+                if (!res.isNullOrBlank()) res else clean.take(40)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(AI_TAG, "Auto-title fallback to prompt snippet", e)
+            clean.take(40)
+        }
+    }
+
+    private fun scaleBitmapIfNeeded(source: Bitmap, maxDim: Int = 1280): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width <= maxDim && height <= maxDim) return source
+        val ratio = width.toFloat() / height.toFloat()
+        val targetW: Int
+        val targetH: Int
+        if (width > height) {
+            targetW = maxDim
+            targetH = (maxDim / ratio).toInt().coerceAtLeast(1)
+        } else {
+            targetH = maxDim
+            targetW = (maxDim * ratio).toInt().coerceAtLeast(1)
+        }
+        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+}
