@@ -333,16 +333,15 @@ fun ComposerDock(
                     drawSoftPool(glowEnd, w * 0.78f - drift, baseCy + 4.dp.toPx(), poolRadius, 0.92f)
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = colors.glassComposer,
-                    shadowElevation = if (colors.isDark) 0.dp else 10.dp,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            width = 1.dp,
-                            color = composerBorderColor,
-                            shape = RoundedCornerShape(26.dp)
+                        .fluidGlass(
+                            shape = RoundedCornerShape(28.dp),
+                            selected = inputFocused,
+                            accentTint = if (isAgent) AgentOrange else if (inputFocused) MelCyan else null,
+                            shadowElevation = if (colors.isDark) 8.dp else 10.dp,
+                            cornerRadiusDp = 28.dp
                         )
                 ) {
                     Column(
@@ -518,18 +517,19 @@ fun ComposerDock(
                                     }
                                 }
 
-                                // Model Picker Pill + Rounded Menu
+                                // Model Picker Fluid Glass Pill + Rounded Menu
                                 Box {
-                                    Surface(
+                                    FluidGlassPill(
+                                        selected = modelMenuOpen,
+                                        accentTint = if (isAgent) AgentOrange else MelCyan,
+                                        shadowElevation = 3.dp,
                                         onClick = { modelMenuOpen = true },
-                                        shape = CircleShape,
-                                        color = colors.bgHover,
                                         modifier = Modifier.testTag("model_picker_button")
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .heightIn(min = 34.dp)
-                                                .padding(horizontal = 10.dp),
+                                                .padding(horizontal = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
@@ -537,14 +537,14 @@ fun ComposerDock(
                                                 text = modelMode.displayName,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = colors.textSecondary,
+                                                color = colors.textPrimary,
                                                 fontFamily = PlusJakartaSansFontFamily,
                                                 maxLines = 1
                                             )
                                             Icon(
                                                 imageVector = MelIcons.ChevronUp,
                                                 contentDescription = "Pilih model",
-                                                tint = colors.textMuted,
+                                                tint = colors.textSecondary,
                                                 modifier = Modifier
                                                     .size(14.dp)
                                                     .rotate(modelChevronRotate)
@@ -772,10 +772,12 @@ private fun ModeSwitcherPill(
 
     BoxWithConstraints(
         modifier = Modifier
-            .width(244.dp)
-            .clip(CircleShape)
-            .background(colors.glassSurface)
-            .border(1.dp, colors.borderHairline, CircleShape)
+            .width(248.dp)
+            .fluidGlass(
+                shape = CircleShape,
+                shadowElevation = 6.dp,
+                cornerRadiusDp = 999.dp
+            )
             .padding(3.dp)
     ) {
         val halfWidth = maxWidth / 2f
@@ -790,9 +792,13 @@ private fun ModeSwitcherPill(
                 .offset(x = thumbOffset)
                 .width(halfWidth)
                 .height(36.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(thumbStart, thumbEnd)))
-                .border(0.75.dp, thumbBorder, CircleShape)
+                .fluidGlass(
+                    shape = CircleShape,
+                    selected = true,
+                    accentTint = if (isAgent) AgentOrange else MelCyan,
+                    shadowElevation = 4.dp,
+                    cornerRadiusDp = 999.dp
+                )
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             ModePillTab(

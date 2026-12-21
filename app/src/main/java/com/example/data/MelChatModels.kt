@@ -17,6 +17,7 @@ data class PublicProfileDoc(
     val photoUrl: String = "",
     val noteText: String = "",
     val isDev: Boolean = false,
+    val joinedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -68,6 +69,46 @@ data class BlockedUserDoc(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SocialNotificationDoc(
+    @DocumentId val id: String = "",
+    val recipientUid: String = "",
+    val actorUid: String = "",
+    val actorName: String = "Pengguna Mel",
+    val actorUsername: String = "",
+    val actorPhotoUrl: String = "",
+    val actorIsDev: Boolean = false,
+    val type: String = "follow",
+    val message: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OwnerBroadcastDoc(
+    @DocumentId val id: String = "",
+    val authorUid: String = "",
+    val authorName: String = "Owner Mel AI",
+    val authorUsername: String = "mel",
+    val authorPhotoUrl: String = "",
+    val category: String = "update",
+    val title: String = "",
+    val message: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+enum class BroadcastCategory(val raw: String, val badgeLabel: String) {
+    UPDATE("update", "Pembaruan"),
+    SERVER("server", "Status Server"),
+    INFO("info", "Info Owner");
+
+    companion object {
+        fun fromRaw(raw: String): BroadcastCategory =
+            entries.firstOrNull { it.raw == raw } ?: INFO
+    }
+}
+
 fun followDocIdFor(followerId: String, targetId: String): String =
     "${followerId}_${targetId}"
 
@@ -82,6 +123,7 @@ fun dmThreadIdFor(uidA: String, uidB: String): String {
 enum class MelChatTab(val label: String) {
     INBOX("Pesan"),
     REQUESTS("Permintaan"),
+    NOTIFICATIONS("Notifikasi"),
     EXPLORE("Jelajahi"),
     FRIENDS("Teman")
 }

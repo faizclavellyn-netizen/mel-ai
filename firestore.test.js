@@ -261,3 +261,124 @@ test("Owner can manage conversations and messages; cross-user access denied", as
     alice.collection("users").doc(ALICE_UID).collection("conversations").doc("conv_1").delete()
   );
 });
+
+test("Notifications inbox allows cross-user create (non-self) and owner-only read/delete", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Bob can notify Alice about following her
+  await assertSucceeds(
+    bob.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_1").set({
+      recipientUid: ALICE_UID,
+      actorUid: BOB_UID,
+      actorName: "Bob",
+      actorUsername: "bob",
+      actorIsDev: false,
+      type: "follow",
+      message: "mulai mengikuti Anda",
+      createdAt: now,
+    })
+  );
+
+  // Bob cannot spoof actorUid or claim DEV badge
+  await assertFails(
+    bob.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_bad_dev").set({
+      recipientUid: ALICE_UID,
+      actorUid: BOB_UID,
+      actorName: "Bob",
+      actorUsername: "bob",
+      actorIsDev: true,
+      type: "follow",
+      message: "palsu",
+      createdAt: now,
+    })
+  );
+
+  // Bob cannot read or delete Alice's notifications
+  await assertFails(
+    bob.collection("users").doc(ALICE_UID).collection("notifications").get()
+  );
+  await assertFails(
+    bob.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_1").delete()
+  );
+
+  // Alice can read and delete her own notification
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).collection("notifications").get()
+  );
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_1").delete()
+  );
+});
+
+test("OwnerBroadcasts allows signed-in read and strictly DEV-only write/delete", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const dev = testEnv.authenticatedContext("dev_uid", { email: "hezelltech@gmail.com", email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Non-DEV cannot publish or delete
+  await assertFails(
+    alice.collection("ownerBroadcasts").doc("b_1").set({
+      authorUid: ALICE_UID,
+      authorName: "Alice",
+      authorUsername: "alice",
+      category: "update",
+      title: "Fake update",
+      message: "Should fail",
+      createdAt: now,
+    })
+  );
+
+  // Unauthenticated cannot read
+  await assertFails(unauth.collection("ownerBroadcasts").get());
+
+  // Verified DEV can publish
+  await assertSucceeds(
+    dev.collection("ownerBroadcasts").doc("b_1").set({
+      authorUid: "dev_uid",
+      authorName: "Owner Mel AI",
+      authorUsername: "mel",
+      category: "update",
+      title: "Pembaruan Mel AI v2",
+      message: "Tampilan fluid kaca bening dan notifikasi baru sudah tersedia.",
+      createdAt: now,
+    })
+  );
+
+  // Signed-in user can read
+  await assertSucceeds(alice.collection("ownerBroadcasts").get());
+
+  // Non-DEV cannot delete
+  await assertFails(alice.collection("ownerBroadcasts").doc("b_1").delete());
+
+  // DEV can delete
+  await assertSucceeds(dev.collection("ownerBroadcasts").doc("b_1").delete());
+});
+
+test("Follows list is readable by signed-in users for public follower counts", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    alice.collection("follows").doc(`${ALICE_UID}_${BOB_UID}`).set({
+      followerId: ALICE_UID,
+      targetId: BOB_UID,
+      createdAt: now,
+    })
+  );
+
+  // Third party signed-in user can query Bob's follower count
+  const carol = testEnv.authenticatedContext("carol_789").firestore();
+  await assertSucceeds(
+    carol.collection("follows").where("targetId", "==", BOB_UID).get()
+  );
+
+  // Carol cannot delete Alice's follow edge
+  await assertFails(
+    carol.collection("follows").doc(`${ALICE_UID}_${BOB_UID}`).delete()
+  );
+});
+

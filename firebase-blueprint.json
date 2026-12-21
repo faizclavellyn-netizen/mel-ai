@@ -225,6 +225,7 @@
         "photoUrl": { "type": "string", "description": "Optional public HTTPS avatar URL." },
         "noteText": { "type": "string", "description": "Optional short status note (max 80 chars)." },
         "isDev": { "type": "boolean", "description": "Verified developer badge flag." },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp when user first joined Mel AI." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when updated." }
       },
       "required": ["userId", "displayName", "username", "bio", "isDev", "updatedAt"]
@@ -294,6 +295,39 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when submitted." }
       },
       "required": ["reporterId", "targetUid", "reason", "createdAt"]
+    },
+    "SocialNotification": {
+      "title": "SocialNotification",
+      "description": "Per-user MelChat activity notification (follow, profile view, or incoming DM).",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "description": "UID of the notification recipient." },
+        "actorUid": { "type": "string", "description": "UID of the user triggering the notification." },
+        "actorName": { "type": "string", "description": "Display name of the actor." },
+        "actorUsername": { "type": "string", "description": "Public handle of the actor without @." },
+        "actorPhotoUrl": { "type": "string", "description": "Optional HTTPS avatar URL of the actor." },
+        "actorIsDev": { "type": "boolean", "description": "Verified developer flag of the actor." },
+        "type": { "type": "string", "enum": ["follow", "profile_view", "dm"], "description": "Notification event type." },
+        "message": { "type": "string", "description": "Short activity description text." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." }
+      },
+      "required": ["recipientUid", "actorUid", "actorName", "actorUsername", "actorIsDev", "type", "message", "createdAt"]
+    },
+    "OwnerBroadcast": {
+      "title": "OwnerBroadcast",
+      "description": "Official owner/DEV broadcast notification for app updates, server status, and announcements.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "description": "Firebase Auth UID of the DEV owner." },
+        "authorName": { "type": "string", "description": "Display name of the owner." },
+        "authorUsername": { "type": "string", "description": "Handle of the owner without @." },
+        "authorPhotoUrl": { "type": "string", "description": "Optional HTTPS avatar URL of the owner." },
+        "category": { "type": "string", "enum": ["update", "server", "info"], "description": "Broadcast category." },
+        "title": { "type": "string", "description": "Short broadcast title." },
+        "message": { "type": "string", "description": "Detailed broadcast message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when published." }
+      },
+      "required": ["authorUid", "authorName", "authorUsername", "category", "title", "message", "createdAt"]
     }
   },
   "firestore": {
@@ -321,6 +355,10 @@
       "schema": { "$ref": "BlockedUser" },
       "description": "Owner-private list of users blocked in MelChat."
     },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "SocialNotification" },
+      "description": "Owner-private MelChat activity notifications inbox."
+    },
     "/publicProfiles/{userId}": {
       "schema": { "$ref": "PublicProfile" },
       "description": "Public non-PII user profiles searchable in MelChat."
@@ -340,6 +378,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "UserReport" },
       "description": "Write-only user safety reports for moderation."
+    },
+    "/ownerBroadcasts/{broadcastId}": {
+      "schema": { "$ref": "OwnerBroadcast" },
+      "description": "Official owner/DEV broadcast notifications readable by signed-in users."
     }
   }
 }

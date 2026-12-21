@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import com.example.data.DmMessageDoc
 import com.example.data.PublicProfileDoc
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelTheme
 import com.example.ui.theme.PlusJakartaSansFontFamily
 
@@ -77,6 +79,7 @@ fun MelChatDmView(
     onRequestBlock: () -> Unit,
     onUnblock: () -> Unit,
     onRequestReport: () -> Unit,
+    onOpenPeerProfile: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val colors = MelTheme.colors
@@ -115,46 +118,56 @@ fun MelChatDmView(
                 )
             }
 
-            ProfileAvatarRing(
-                displayName = peerProfile.displayName,
-                avatarBitmap = null,
-                photoUrl = peerProfile.photoUrl,
-                isDev = peerProfile.isDev,
-                size = 38.dp,
-                ringWidth = 2.dp,
-                fontSize = 12.sp,
-                contentDescription = peerProfile.displayName
-            )
-
-            Spacer(Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = peerProfile.displayName.ifBlank { "Pengguna Mel" },
-                        fontFamily = PlusJakartaSansFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (peerProfile.isDev) {
-                        DevBadgePill()
-                    }
-                }
-                Text(
-                    text = "@${peerProfile.username.ifBlank { "meluser" }}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.5.sp,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenPeerProfile)
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                    .testTag("melchat_dm_peer_profile_button"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProfileAvatarRing(
+                    displayName = peerProfile.displayName,
+                    avatarBitmap = null,
+                    photoUrl = peerProfile.photoUrl,
+                    isDev = peerProfile.isDev,
+                    size = 38.dp,
+                    ringWidth = 2.dp,
+                    fontSize = 12.sp,
+                    contentDescription = peerProfile.displayName
                 )
+
+                Spacer(Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = peerProfile.displayName.ifBlank { "Pengguna Mel" },
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (peerProfile.isDev) {
+                            DevBadgePill()
+                        }
+                    }
+                    Text(
+                        text = "@${peerProfile.username.ifBlank { "meluser" }}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.5.sp,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Box {
@@ -323,11 +336,9 @@ fun MelChatDmView(
                     fontSize = 13.sp,
                     color = colors.textMuted
                 )
-                Surface(
+                FluidGlassPill(
                     onClick = onUnblock,
-                    shape = CircleShape,
-                    color = colors.bgHover,
-                    modifier = Modifier.border(1.dp, colors.borderHairline, CircleShape)
+                    shadowElevation = 3.dp
                 ) {
                     Text(
                         text = "Buka blokir",
@@ -340,7 +351,7 @@ fun MelChatDmView(
                 }
             }
         } else {
-            // Minimalist Composer Bar
+            // Fluid Clear-Glass Composer Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -349,12 +360,10 @@ fun MelChatDmView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(
+                FluidGlassCircleButton(
                     onClick = onOpenShareSkill,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.bgHover)
-                        .testTag("melchat_share_skill_button")
+                    visualSize = 42.dp,
+                    modifier = Modifier.testTag("melchat_share_skill_button")
                 ) {
                     Icon(
                         imageVector = MelIcons.Plus,
@@ -367,10 +376,12 @@ fun MelChatDmView(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.bgHover)
-                        .border(1.dp, colors.borderHairline, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                        .fluidGlass(
+                            shape = RoundedCornerShape(24.dp),
+                            shadowElevation = 5.dp,
+                            cornerRadiusDp = 24.dp
+                        )
+                        .padding(horizontal = 15.dp, vertical = 12.dp)
                 ) {
                     if (draftMessage.isEmpty()) {
                         Text(
@@ -397,22 +408,19 @@ fun MelChatDmView(
                 }
 
                 val canSend = draftMessage.isNotBlank()
-                Surface(
+                FluidGlassCircleButton(
                     onClick = { if (canSend) onSendMessage() },
-                    shape = CircleShape,
-                    color = if (canSend) colors.accentSolid else colors.bgHover,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("melchat_dm_send_button")
+                    visualSize = 44.dp,
+                    selected = canSend,
+                    accentTint = if (canSend) MelCyan else null,
+                    modifier = Modifier.testTag("melchat_dm_send_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = MelIcons.SendPlane,
-                            contentDescription = "Kirim pesan",
-                            tint = if (canSend) colors.textInverse else colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = MelIcons.SendPlane,
+                        contentDescription = "Kirim pesan",
+                        tint = if (canSend) colors.textPrimary else colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -516,28 +524,27 @@ private fun DmMessageBubble(
                     }
                 }
             } else {
-                Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isMine) 18.dp else 6.dp,
-                        bottomEnd = if (isMine) 6.dp else 18.dp
-                    ),
-                    color = if (isMine) colors.accentSolid else colors.bgHover,
-                    modifier = if (!isMine) {
-                        Modifier.border(
-                            1.dp,
-                            colors.borderSubtle,
-                            RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp)
-                        )
-                    } else Modifier
+                val bubbleShape = RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = if (isMine) 20.dp else 6.dp,
+                    bottomEnd = if (isMine) 6.dp else 20.dp
+                )
+                Box(
+                    modifier = Modifier.fluidGlass(
+                        shape = bubbleShape,
+                        selected = isMine,
+                        accentTint = if (isMine) MelCyan else null,
+                        shadowElevation = 3.dp,
+                        cornerRadiusDp = 20.dp
+                    )
                 ) {
                     Text(
                         text = message.text,
                         fontFamily = PlusJakartaSansFontFamily,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
-                        color = if (isMine) colors.textInverse else colors.textPrimary,
+                        color = colors.textPrimary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }

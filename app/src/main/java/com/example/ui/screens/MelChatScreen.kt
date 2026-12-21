@@ -118,6 +118,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.core.OwnerNotificationHelper
 import com.example.core.signOutUser
 import com.example.data.AgentConnectorId
 import com.example.data.AppMode
@@ -126,6 +127,7 @@ import com.example.data.BlobMood
 import com.example.data.ChatMessageDoc
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.MelChatRepository
+import com.example.data.MelChatTab
 import com.example.data.PendingAttachment
 import com.example.data.ProfileMediaStore
 import com.example.data.ToolsTab
@@ -136,6 +138,7 @@ import com.example.ui.StreamState
 import com.example.ui.components.ChainOfThoughtTimeline
 import com.example.ui.components.ComposerDock
 import com.example.ui.components.CreateEditSkillDialog
+import com.example.ui.components.FluidGlassPill
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.MelBlobCanvas
@@ -143,6 +146,7 @@ import com.example.ui.components.MelChatSocialOverlay
 import com.example.ui.components.MelIcons
 import com.example.ui.components.MelMiniBlobAvatar
 import com.example.ui.components.OnboardingConsentDialog
+import com.example.ui.components.OwnerBroadcastPopupPill
 import com.example.ui.components.ProfileAvatarRing
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
@@ -201,6 +205,33 @@ fun MelChatScreen(
     )
     val myGooglePhotoUrl = remember(viewModel.currentUserId) {
         Firebase.auth.currentUser?.photoUrl?.toString()
+    }
+    val socialUiState by socialViewModel.uiState.collectAsStateWithLifecycle()
+    val myFollowerIds by socialViewModel.followerIds.collectAsStateWithLifecycle()
+    val myFollowingIds by socialViewModel.followingIds.collectAsStateWithLifecycle()
+    val ownerBroadcasts by socialViewModel.ownerBroadcasts.collectAsStateWithLifecycle()
+    val activePopupBroadcast = remember(ownerBroadcasts, socialUiState.dismissedBroadcastIds) {
+        ownerBroadcasts.firstOrNull { it.id !in socialUiState.dismissedBroadcastIds }
+    }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* handled gracefully via OwnerNotificationHelper.hasNotificationPermission */ }
+
+    LaunchedEffect(context) {
+        OwnerNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            OwnerNotificationHelper.shouldPromptNotificationPermission(context)
+        ) {
+            OwnerNotificationHelper.markPermissionPrompted(context)
+            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Kirim notifikasi panel Android HANYA untuk broadcast resmi owner/DEV (update, server, info).
+    LaunchedEffect(ownerBroadcasts.firstOrNull()?.id) {
+        val latest = ownerBroadcasts.firstOrNull() ?: return@LaunchedEffect
+        OwnerNotificationHelper.postOwnerBroadcastIfNew(context, latest)
     }
 
     // Locally persisted custom profile avatar & banner (image or video, zero-permission Photo Picker)
@@ -569,6 +600,16 @@ fun MelChatScreen(
                         }
                     }
 
+                    // Dynamic Island Owner/DEV Broadcast Popup (terlihat langsung di Mel AI tanpa buka MelChat)
+                    OwnerBroadcastPopupPill(
+                        broadcast = activePopupBroadcast,
+                        onOpenNotifications = {
+                            socialViewModel.selectTab(MelChatTab.NOTIFICATIONS)
+                            showMelChatOverlay = true
+                        },
+                        onDismiss = { id -> socialViewModel.dismissPopupBroadcast(id) }
+                    )
+
                     // Error Banner
                     AnimatedVisibility(visible = !uiState.errorBanner.isNullOrBlank()) {
                         Surface(
@@ -666,18 +707,18 @@ fun MelChatScreen(
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 12.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.accentSolid,
-                                shadowElevation = 6.dp
+                            FluidGlassPill(
+                                selected = true,
+                                accentTint = MelCyan,
+                                shadowElevation = 8.dp
                             ) {
                                 Text(
                                     text = uiState.toastMessage.orEmpty(),
-                                    color = colors.textInverse,
+                                    color = colors.textPrimary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = PlusJakartaSansFontFamily,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                                 )
                             }
                         }
@@ -850,6 +891,8 @@ fun MelChatScreen(
             currentModel = uiState.modelMode,
             avatarBitmap = avatarBitmap,
             bannerMedia = bannerMedia,
+            followersCount = myFollowerIds.size,
+            followingCount = myFollowingIds.size,
             onPickAvatar = {
                 profileAvatarPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)

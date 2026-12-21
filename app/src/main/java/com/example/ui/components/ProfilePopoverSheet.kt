@@ -99,6 +99,8 @@ fun ProfileSheet(
     currentModel: MelModelMode,
     avatarBitmap: Bitmap?,
     bannerMedia: BannerMedia?,
+    followersCount: Int = 0,
+    followingCount: Int = 0,
     onPickAvatar: () -> Unit,
     onPickBanner: () -> Unit,
     onRemoveBanner: () -> Unit,
@@ -151,7 +153,7 @@ fun ProfileSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(236.dp)
-                    .clickable(onClick = onPickBanner)
+                    .then(if (isEditing) Modifier.clickable(onClick = onPickBanner) else Modifier)
                     .testTag("profile_banner_box")
             ) {
                 when (bannerMedia) {
@@ -214,70 +216,92 @@ fun ProfileSheet(
                         )
                 )
 
-                // Banner Top Action Buttons
+                // Banner Top Action Buttons: Close X + Edit Icon together in top-left; banner controls ONLY in edit mode
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.36f))
-                            .testTag("profile_close_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = MelIcons.Close,
-                            contentDescription = "Tutup profil",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        FluidGlassCircleButton(
+                            onClick = onDismiss,
+                            visualSize = 38.dp,
+                            overDarkMedia = true,
+                            modifier = Modifier.testTag("profile_close_button")
+                        ) {
+                            Icon(
+                                imageVector = MelIcons.Close,
+                                contentDescription = "Tutup profil",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        FluidGlassCircleButton(
+                            onClick = { isEditing = !isEditing },
+                            visualSize = 38.dp,
+                            overDarkMedia = true,
+                            selected = isEditing,
+                            accentTint = if (isEditing) MelCyan else null,
+                            modifier = Modifier.testTag("profile_edit_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isEditing) MelIcons.Check else MelIcons.Edit,
+                                contentDescription = if (isEditing) "Tutup editor profil" else "Edit profil",
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (bannerMedia != null) {
-                            IconButton(
-                                onClick = onRemoveBanner,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.36f))
-                                    .testTag("profile_remove_banner_button")
-                            ) {
-                                Icon(
-                                    imageVector = MelIcons.Trash,
-                                    contentDescription = "Hapus banner",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onPickBanner,
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.38f),
-                            modifier = Modifier.testTag("profile_change_banner_button")
+                    if (isEditing) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            if (bannerMedia != null) {
+                                FluidGlassCircleButton(
+                                    onClick = onRemoveBanner,
+                                    visualSize = 38.dp,
+                                    overDarkMedia = true,
+                                    modifier = Modifier.testTag("profile_remove_banner_button")
+                                ) {
+                                    Icon(
+                                        imageVector = MelIcons.Trash,
+                                        contentDescription = "Hapus banner",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                            FluidGlassPill(
+                                onClick = onPickBanner,
+                                overDarkMedia = true,
+                                modifier = Modifier.testTag("profile_change_banner_button")
                             ) {
-                                Icon(
-                                    imageVector = MelIcons.Gallery,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Foto / Video",
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = MelIcons.Gallery,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Banner",
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -351,14 +375,12 @@ fun ProfileSheet(
                         }
                         if (shownBirthDate.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = colors.bgHover,
-                                border = BorderStroke(1.dp, colors.borderSubtle),
+                            FluidGlassPill(
+                                shadowElevation = 2.dp,
                                 modifier = Modifier.testTag("profile_birthdate_chip")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
@@ -385,7 +407,7 @@ fun ProfileSheet(
                     Box(
                         modifier = Modifier
                             .size(84.dp)
-                            .clickable(onClick = onPickAvatar)
+                            .then(if (isEditing) Modifier.clickable(onClick = onPickAvatar) else Modifier)
                             .testTag("profile_avatar_picker"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -399,88 +421,142 @@ fun ProfileSheet(
                             contentDescription = "Foto profil"
                         )
 
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentSolid)
-                                .border(2.dp, solidSheetBg, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = MelIcons.Camera,
-                                contentDescription = "Ganti foto profil",
-                                tint = colors.textInverse,
-                                modifier = Modifier.size(13.dp)
-                            )
+                        if (isEditing) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentSolid)
+                                    .border(2.dp, solidSheetBg, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = MelIcons.Camera,
+                                    contentDescription = "Ganti foto profil",
+                                    tint = colors.textInverse,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Edit Profile & Photo actions
+                // Followers & Following stats directly below bio (replacing removed action row)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = { isEditing = !isEditing },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("profile_edit_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = MelIcons.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isEditing) "Tutup editor" else "Edit profil",
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onPickAvatar,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("profile_photo_button")
-                    ) {
-                        Icon(
-                            imageVector = MelIcons.Camera,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Foto",
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    ProfileStatPill(
+                        count = followersCount,
+                        label = "Pengikut",
+                        modifier = Modifier.testTag("profile_followers_stat")
+                    )
+                    ProfileStatPill(
+                        count = followingCount,
+                        label = "Mengikuti",
+                        modifier = Modifier.testTag("profile_following_stat")
+                    )
                 }
 
-                // Inline Customization Form
+                // Unified 1-Set Customization Form (Photo + Banner + Identity + Bio + Birthdate)
                 AnimatedVisibility(
                     visible = isEditing,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.bgHover,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(18.dp))
+                    FluidGlassCard(
+                        cornerRadius = 22.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            Text(
+                                text = "Edit profil & tampilan",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                            // Unified Photo & Banner controls together in 1 set
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FluidGlassPill(
+                                    onClick = onPickAvatar,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("profile_photo_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = MelIcons.Camera,
+                                            contentDescription = null,
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Foto profil",
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                FluidGlassPill(
+                                    onClick = onPickBanner,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("profile_edit_banner_set_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = MelIcons.Gallery,
+                                            contentDescription = null,
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Banner",
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (bannerMedia != null) {
+                                    FluidGlassCircleButton(
+                                        onClick = onRemoveBanner,
+                                        visualSize = 38.dp,
+                                        modifier = Modifier.testTag("profile_edit_remove_banner_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = MelIcons.Trash,
+                                            contentDescription = "Hapus banner",
+                                            tint = colors.danger,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = nameDraft,
                                 onValueChange = { nameDraft = it.take(120) },
@@ -578,13 +654,11 @@ fun ProfileSheet(
                     }
                 }
 
-                // Credit Box (NO Reset button and NO 24-hour reset notice!)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.bgHover,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(18.dp))
+                // Credit Box (fluid clear glass)
+                FluidGlassCard(
+                    cornerRadius = 20.dp,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -836,5 +910,39 @@ fun initialsOf(name: String): String {
         parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
         parts.size == 1 -> parts[0].take(2).uppercase()
         else -> "M"
+    }
+}
+
+@Composable
+fun ProfileStatPill(
+    count: Int,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    FluidGlassPill(
+        shadowElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = count.toString(),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+                color = colors.textPrimary
+            )
+            Text(
+                text = label,
+                fontFamily = PlusJakartaSansFontFamily,
+                fontSize = 12.5.sp,
+                color = colors.textSecondary,
+                maxLines = 1
+            )
+        }
     }
 }

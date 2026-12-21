@@ -3,12 +3,15 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AgentSkillDoc
+import com.example.data.BroadcastCategory
 import com.example.data.DmMessageDoc
 import com.example.data.DmThreadDoc
 import com.example.data.FollowDoc
 import com.example.data.MelChatRepository
 import com.example.data.MelChatTab
+import com.example.data.OwnerBroadcastDoc
 import com.example.data.PublicProfileDoc
+import com.example.data.SocialNotificationDoc
 import com.example.data.dmThreadIdFor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -31,9 +34,20 @@ data class MelChatSocialUiState(
     val isSending: Boolean = false,
     val showNoteDialog: Boolean = false,
     val showShareSkillDialog: Boolean = false,
+    val showBroadcastComposerDialog: Boolean = false,
+    val isPublishingBroadcast: Boolean = false,
+    val inspectingProfile: PublicProfileDoc? = null,
+    val dismissedBroadcastIds: Set<String> = emptySet(),
     val reportTarget: PublicProfileDoc? = null,
     val blockTarget: PublicProfileDoc? = null,
     val toastMessage: String? = null
+)
+
+private data class MyActorInfo(
+    val displayName: String = "Pengguna Mel",
+    val username: String = "",
+    val photoUrl: String? = null,
+    val isDev: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -46,7 +60,10 @@ class MelChatSocialViewModel(
     val uiState: StateFlow<MelChatSocialUiState> = _uiState.asStateFlow()
 
     private val _activeThreadId = MutableStateFlow<String?>(null)
+    private val _inspectingUid = MutableStateFlow<String?>(null)
+    private val recordedProfileViewUids = mutableSetOf<String>()
     private var lastSyncedSignature = ""
+    private var myActorInfo = MyActorInfo()
 
     val publicProfiles: StateFlow<List<PublicProfileDoc>> = repository.observePublicProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -71,6 +88,30 @@ class MelChatSocialViewModel(
     val dmThreads: StateFlow<List<DmThreadDoc>> = repository.observeDmThreads(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val notifications: StateFlow<List<SocialNotificationDoc>> =
+        repository.observeMyNotifications(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val ownerBroadcasts: StateFlow<List<OwnerBroadcastDoc>> =
+        repository.observeOwnerBroadcasts()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val inspectingFollowersCount: StateFlow<Int> = _inspectingUid
+        .flatMapLatest { uid ->
+            if (uid.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeMyFollowers(uid)
+        }
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val inspectingFollowingCount: StateFlow<Int> = _inspectingUid
+        .flatMapLatest { uid ->
+            if (uid.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeMyFollowing(uid)
+        }
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
     val activeMessages: StateFlow<List<DmMessageDoc>> = _activeThreadId
         .flatMapLatest { threadId ->
             if (threadId.isNullOrBlank()) flowOf(emptyList())
@@ -85,6 +126,12 @@ class MelChatSocialViewModel(
         photoUrl: String?,
         isDev: Boolean
     ) {
+        myActorInfo = MyActorInfo(
+            displayName = displayName.ifBlank { "Pengguna Mel" },
+            username = username,
+            photoUrl = photoUrl,
+            isDev = isDev
+        )
         val signature = "$displayName|$username|$bio|$photoUrl|$isDev"
         if (signature == lastSyncedSignature) return
         lastSyncedSignature = signature
@@ -112,11 +159,44 @@ class MelChatSocialViewModel(
         _uiState.update { it.copy(draftMessage = text) }
     }
 
+    fun openProfile(profile: PublicProfileDoc) {
+        if (profile.userId.isBlank() || profile.userId == currentUserId) return
+        _inspectingUid.value = profile.userId
+        _uiState.update { it.copy(inspectingProfile = profile) }
+        // Catat notifikasi cek profil sekali per sesi agar tidak spam
+        if (recordedProfileViewUids.add(profile.userId)) {
+            viewModelScope.launch {
+                repository.sendSocialNotification(
+                    recipientUid = profile.userId,
+                    actorUid = currentUserId,
+                    actorName = myActorInfo.displayName,
+                    actorUsername = myActorInfo.username,
+                    actorPhotoUrl = myActorInfo.photoUrl,
+                    actorIsDev = myActorInfo.isDev,
+                    type = "profile_view",
+                    message = "melihat profil Anda"
+                )
+            }
+        }
+    }
+
+    fun closeProfile() {
+        _inspectingUid.value = null
+        _uiState.update { it.copy(inspectingProfile = null) }
+    }
+
     fun openChatWith(peerUid: String) {
         if (peerUid.isBlank() || peerUid == currentUserId) return
         val threadId = dmThreadIdFor(currentUserId, peerUid)
         _activeThreadId.value = threadId
-        _uiState.update { it.copy(activePeerUid = peerUid, draftMessage = "") }
+        _inspectingUid.value = null
+        _uiState.update {
+            it.copy(
+                activePeerUid = peerUid,
+                inspectingProfile = null,
+                draftMessage = ""
+            )
+        }
     }
 
     fun closeActiveChat() {
@@ -135,6 +215,18 @@ class MelChatSocialViewModel(
             }
             result.onSuccess {
                 showToast(if (alreadyFollowing) "Berhenti mengikuti" else "Berhasil mengikuti")
+                if (!alreadyFollowing) {
+                    repository.sendSocialNotification(
+                        recipientUid = targetUid,
+                        actorUid = currentUserId,
+                        actorName = myActorInfo.displayName,
+                        actorUsername = myActorInfo.username,
+                        actorPhotoUrl = myActorInfo.photoUrl,
+                        actorIsDev = myActorInfo.isDev,
+                        type = "follow",
+                        message = "mulai mengikuti Anda"
+                    )
+                }
             }.onFailure { err ->
                 showToast(err.message ?: "Gagal memperbarui status ikuti")
             }
@@ -152,6 +244,19 @@ class MelChatSocialViewModel(
         _uiState.update { it.copy(draftMessage = "", isSending = true) }
         viewModelScope.launch {
             repository.sendDmText(currentUserId, peerUid, text)
+                .onSuccess {
+                    val snippet = text.replace("\n", " ").take(90)
+                    repository.sendSocialNotification(
+                        recipientUid = peerUid,
+                        actorUid = currentUserId,
+                        actorName = myActorInfo.displayName,
+                        actorUsername = myActorInfo.username,
+                        actorPhotoUrl = myActorInfo.photoUrl,
+                        actorIsDev = myActorInfo.isDev,
+                        type = "dm",
+                        message = "mengirim pesan: \"$snippet\""
+                    )
+                }
                 .onFailure { err ->
                     _uiState.update { it.copy(draftMessage = text) }
                     showToast(err.message ?: "Gagal mengirim pesan")
@@ -166,9 +271,81 @@ class MelChatSocialViewModel(
         _uiState.update { it.copy(showShareSkillDialog = false, isSending = true) }
         viewModelScope.launch {
             repository.sendSharedSkill(currentUserId, peerUid, skill)
-                .onSuccess { showToast("Keahlian @${skill.slug} dikirim") }
+                .onSuccess {
+                    showToast("Keahlian @${skill.slug} dikirim")
+                    repository.sendSocialNotification(
+                        recipientUid = peerUid,
+                        actorUid = currentUserId,
+                        actorName = myActorInfo.displayName,
+                        actorUsername = myActorInfo.username,
+                        actorPhotoUrl = myActorInfo.photoUrl,
+                        actorIsDev = myActorInfo.isDev,
+                        type = "dm",
+                        message = "membagikan keahlian @${skill.slug}"
+                    )
+                }
                 .onFailure { err -> showToast(err.message ?: "Gagal membagikan keahlian") }
             _uiState.update { it.copy(isSending = false) }
+        }
+    }
+
+    fun deleteNotification(notifId: String) {
+        viewModelScope.launch {
+            repository.deleteNotification(currentUserId, notifId)
+                .onSuccess { showToast("Notifikasi dihapus") }
+                .onFailure { err -> showToast(err.message ?: "Gagal menghapus notifikasi") }
+        }
+    }
+
+    fun openBroadcastComposer() {
+        _uiState.update { it.copy(showBroadcastComposerDialog = true) }
+    }
+
+    fun closeBroadcastComposer() {
+        _uiState.update { it.copy(showBroadcastComposerDialog = false) }
+    }
+
+    fun publishOwnerBroadcast(
+        category: BroadcastCategory,
+        title: String,
+        message: String
+    ) {
+        if (_uiState.value.isPublishingBroadcast) return
+        _uiState.update { it.copy(isPublishingBroadcast = true) }
+        viewModelScope.launch {
+            repository.createOwnerBroadcast(
+                authorName = myActorInfo.displayName,
+                authorUsername = myActorInfo.username,
+                authorPhotoUrl = myActorInfo.photoUrl,
+                category = category,
+                title = title,
+                message = message
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        showBroadcastComposerDialog = false,
+                        isPublishingBroadcast = false
+                    )
+                }
+                showToast("Notifikasi owner dipublikasikan")
+            }.onFailure { err ->
+                _uiState.update { it.copy(isPublishingBroadcast = false) }
+                showToast(err.message ?: "Gagal mengirim notifikasi owner")
+            }
+        }
+    }
+
+    fun deleteOwnerBroadcast(broadcastId: String) {
+        viewModelScope.launch {
+            repository.deleteOwnerBroadcast(broadcastId)
+                .onSuccess { showToast("Pengumuman owner dihapus") }
+                .onFailure { err -> showToast(err.message ?: "Gagal menghapus pengumuman") }
+        }
+    }
+
+    fun dismissPopupBroadcast(broadcastId: String) {
+        _uiState.update {
+            it.copy(dismissedBroadcastIds = it.dismissedBroadcastIds + broadcastId)
         }
     }
 
@@ -229,6 +406,9 @@ class MelChatSocialViewModel(
                 .onSuccess {
                     if (_uiState.value.activePeerUid == targetUid) {
                         closeActiveChat()
+                    }
+                    if (_uiState.value.inspectingProfile?.userId == targetUid) {
+                        closeProfile()
                     }
                     showToast("Pengguna diblokir")
                 }

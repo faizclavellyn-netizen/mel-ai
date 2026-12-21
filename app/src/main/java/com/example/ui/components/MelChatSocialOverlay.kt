@@ -67,7 +67,9 @@ import com.example.data.PublicProfileDoc
 import com.example.ui.MelChatSocialViewModel
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelTheme
+import com.example.ui.theme.MelViolet
 import com.example.ui.theme.NewsreaderFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 
@@ -91,15 +93,19 @@ fun MelChatSocialOverlay(
     val blockedIds by socialViewModel.blockedIds.collectAsStateWithLifecycle()
     val dmThreads by socialViewModel.dmThreads.collectAsStateWithLifecycle()
     val activeMessages by socialViewModel.activeMessages.collectAsStateWithLifecycle()
+    val notifications by socialViewModel.notifications.collectAsStateWithLifecycle()
+    val ownerBroadcasts by socialViewModel.ownerBroadcasts.collectAsStateWithLifecycle()
+    val inspectingFollowersCount by socialViewModel.inspectingFollowersCount.collectAsStateWithLifecycle()
+    val inspectingFollowingCount by socialViewModel.inspectingFollowingCount.collectAsStateWithLifecycle()
 
     val colors = MelTheme.colors
     val myUid = socialViewModel.currentUserId
 
     BackHandler {
-        if (uiState.activePeerUid != null) {
-            socialViewModel.closeActiveChat()
-        } else {
-            onDismiss()
+        when {
+            uiState.inspectingProfile != null -> socialViewModel.closeProfile()
+            uiState.activePeerUid != null -> socialViewModel.closeActiveChat()
+            else -> onDismiss()
         }
     }
 
@@ -180,6 +186,7 @@ fun MelChatSocialOverlay(
                     onRequestBlock = { socialViewModel.openBlockDialog(peerProfile) },
                     onUnblock = { socialViewModel.unblockUser(peerUid) },
                     onRequestReport = { socialViewModel.openReportDialog(peerProfile) },
+                    onOpenPeerProfile = { socialViewModel.openProfile(peerProfile) },
                     onBack = socialViewModel::closeActiveChat
                 )
             } else {
@@ -199,17 +206,24 @@ fun MelChatSocialOverlay(
                     requestThreads = requestThreads,
                     visibleOthers = visibleOthers,
                     profileById = profileById,
+                    allPublicProfiles = publicProfiles,
+                    notifications = notifications,
+                    ownerBroadcasts = ownerBroadcasts,
                     onSelectTab = socialViewModel::selectTab,
                     onSearchChange = socialViewModel::onSearchChange,
                     onOpenNoteDialog = socialViewModel::openNoteDialog,
                     onOpenChat = socialViewModel::openChatWith,
+                    onOpenProfile = socialViewModel::openProfile,
                     onToggleFollow = socialViewModel::toggleFollow,
+                    onDeleteNotification = socialViewModel::deleteNotification,
+                    onOpenBroadcastComposer = socialViewModel::openBroadcastComposer,
+                    onDeleteBroadcast = socialViewModel::deleteOwnerBroadcast,
                     onDismiss = onDismiss
                 )
             }
         }
 
-        // Floating Toast
+        // Floating Fluid Glass Toast
         AnimatedVisibility(
             visible = !uiState.toastMessage.isNullOrBlank(),
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -219,18 +233,18 @@ fun MelChatSocialOverlay(
                 .navigationBarsPadding()
                 .padding(bottom = 76.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.accentSolid,
-                shadowElevation = 6.dp
+            FluidGlassPill(
+                selected = true,
+                accentTint = MelCyan,
+                shadowElevation = 8.dp
             ) {
                 Text(
                     text = uiState.toastMessage.orEmpty(),
-                    color = colors.textInverse,
+                    color = colors.textPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = PlusJakartaSansFontFamily,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                 )
             }
         }
@@ -276,6 +290,31 @@ fun MelChatSocialOverlay(
             onDismiss = socialViewModel::closeReportDialog
         )
     }
+
+    if (uiState.showBroadcastComposerDialog) {
+        OwnerBroadcastComposerDialog(
+            isPublishing = uiState.isPublishingBroadcast,
+            onPublish = socialViewModel::publishOwnerBroadcast,
+            onDismiss = socialViewModel::closeBroadcastComposer
+        )
+    }
+
+    uiState.inspectingProfile?.let { targetProfile ->
+        val targetUid = targetProfile.userId.ifBlank { targetProfile.id }
+        PublicProfileSheet(
+            profile = targetProfile,
+            isFollowing = targetUid in followingIds,
+            isBlocked = targetUid in blockedIds,
+            followersCount = inspectingFollowersCount,
+            followingCount = inspectingFollowingCount,
+            onToggleFollow = { socialViewModel.toggleFollow(targetUid) },
+            onMessage = { socialViewModel.openChatWith(targetUid) },
+            onReport = { socialViewModel.openReportDialog(targetProfile) },
+            onBlock = { socialViewModel.openBlockDialog(targetProfile) },
+            onUnblock = { socialViewModel.unblockUser(targetUid) },
+            onDismiss = socialViewModel::closeProfile
+        )
+    }
 }
 
 @Composable
@@ -295,11 +334,18 @@ private fun MelChatHubContent(
     requestThreads: List<DmThreadDoc>,
     visibleOthers: List<PublicProfileDoc>,
     profileById: Map<String, PublicProfileDoc>,
+    allPublicProfiles: List<PublicProfileDoc>,
+    notifications: List<com.example.data.SocialNotificationDoc>,
+    ownerBroadcasts: List<com.example.data.OwnerBroadcastDoc>,
     onSelectTab: (MelChatTab) -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenNoteDialog: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onOpenProfile: (PublicProfileDoc) -> Unit,
     onToggleFollow: (String) -> Unit,
+    onDeleteNotification: (String) -> Unit,
+    onOpenBroadcastComposer: () -> Unit,
+    onDeleteBroadcast: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = MelTheme.colors
@@ -350,13 +396,10 @@ private fun MelChatHubContent(
                 }
             }
 
-            Surface(
+            FluidGlassPill(
+                shadowElevation = 4.dp,
                 onClick = onOpenNoteDialog,
-                shape = CircleShape,
-                color = colors.bgHover,
-                modifier = Modifier
-                    .border(1.dp, colors.borderHairline, CircleShape)
-                    .testTag("melchat_note_button")
+                modifier = Modifier.testTag("melchat_note_button")
             ) {
                 Text(
                     text = if (myNoteText.isBlank()) "+ Catatan" else "Catatan",
@@ -364,7 +407,7 @@ private fun MelChatHubContent(
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.5.sp,
                     color = colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
         }
@@ -393,20 +436,22 @@ private fun MelChatHubContent(
                     photoUrl = user.photoUrl,
                     isDev = user.isDev,
                     isPlaceholder = false,
-                    onClick = { onOpenChat(user.userId.ifBlank { user.id }) }
+                    onClick = { onOpenProfile(user) }
                 )
             }
         }
 
-        // Search Bar
+        // Fluid Clear-Glass Search Bar Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.bgHover)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
-                .padding(start = 12.dp, end = 4.dp),
+                .fluidGlass(
+                    shape = CircleShape,
+                    shadowElevation = 4.dp,
+                    cornerRadiusDp = 999.dp
+                )
+                .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -456,7 +501,7 @@ private fun MelChatHubContent(
             }
         }
 
-        // Pill Tabs
+        // Fluid Clear-Glass Pill Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -466,21 +511,20 @@ private fun MelChatHubContent(
         ) {
             MelChatTab.entries.forEach { tab ->
                 val selected = selectedTab == tab
-                val badgeCount = if (tab == MelChatTab.REQUESTS) requestThreads.size else 0
-                Surface(
+                val badgeCount = when (tab) {
+                    MelChatTab.REQUESTS -> requestThreads.size
+                    MelChatTab.NOTIFICATIONS -> notifications.size + ownerBroadcasts.size
+                    else -> 0
+                }
+                FluidGlassPill(
+                    selected = selected,
+                    accentTint = if (selected) MelCyan else null,
+                    shadowElevation = if (selected) 7.dp else 2.dp,
                     onClick = { onSelectTab(tab) },
-                    shape = CircleShape,
-                    color = if (selected) colors.accentSolid else colors.bgHover,
-                    modifier = Modifier
-                        .border(
-                            1.dp,
-                            if (selected) Color.Transparent else colors.borderSubtle,
-                            CircleShape
-                        )
-                        .testTag("melchat_tab_${tab.name.lowercase()}")
+                    modifier = Modifier.testTag("melchat_tab_${tab.name.lowercase()}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -489,21 +533,21 @@ private fun MelChatHubContent(
                             fontFamily = PlusJakartaSansFontFamily,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 13.sp,
-                            color = if (selected) colors.textInverse else colors.textSecondary
+                            color = if (selected) colors.textPrimary else colors.textSecondary
                         )
                         if (badgeCount > 0) {
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (selected) colors.textInverse else colors.danger)
+                                    .background(if (tab == MelChatTab.REQUESTS) colors.danger else MelViolet)
                                     .padding(horizontal = 6.dp, vertical = 1.dp)
                             ) {
                                 Text(
-                                    text = badgeCount.toString(),
+                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) colors.accentSolid else Color.White
+                                    color = Color.White
                                 )
                             }
                         }
@@ -515,6 +559,21 @@ private fun MelChatHubContent(
         HorizontalDivider(color = colors.borderSubtle)
 
         // Tab Body
+        if (selectedTab == MelChatTab.NOTIFICATIONS) {
+            MelChatNotificationsTab(
+                isDevAccount = isDevAccount,
+                myUid = myUid,
+                broadcasts = ownerBroadcasts,
+                notifications = notifications,
+                profilesByUid = profileById,
+                joinedProfiles = allPublicProfiles,
+                onOpenProfile = onOpenProfile,
+                onOpenChat = onOpenChat,
+                onDeleteNotification = onDeleteNotification,
+                onOpenBroadcastComposer = onOpenBroadcastComposer,
+                onDeleteBroadcast = onDeleteBroadcast
+            )
+        } else {
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -566,6 +625,8 @@ private fun MelChatHubContent(
                     }
                 }
 
+                MelChatTab.NOTIFICATIONS -> Unit
+
                 MelChatTab.EXPLORE -> {
                     if (visibleOthers.isEmpty()) {
                         item {
@@ -581,6 +642,7 @@ private fun MelChatHubContent(
                                 profile = user,
                                 isFollowing = uid in followingIds,
                                 isFollower = uid in followerIds,
+                                onOpenProfile = { onOpenProfile(user) },
                                 onToggleFollow = { onToggleFollow(uid) },
                                 onChat = { onOpenChat(uid) }
                             )
@@ -607,6 +669,7 @@ private fun MelChatHubContent(
                                 profile = user,
                                 isFollowing = uid in followingIds,
                                 isFollower = uid in followerIds,
+                                onOpenProfile = { onOpenProfile(user) },
                                 onToggleFollow = { onToggleFollow(uid) },
                                 onChat = { onOpenChat(uid) }
                             )
@@ -614,6 +677,7 @@ private fun MelChatHubContent(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -639,10 +703,12 @@ private fun NoteBubbleItem(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.bgHover)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-                .padding(horizontal = 7.dp, vertical = 4.dp)
+                .fluidGlass(
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 3.dp,
+                    cornerRadiusDp = 14.dp
+                )
+                .padding(horizontal = 8.dp, vertical = 5.dp)
         ) {
             Text(
                 text = noteText,
@@ -690,13 +756,15 @@ private fun ThreadRowCard(
         val ms = thread.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
         formatTimeShort(ms)
     }
+    FluidGlassCard(
+        cornerRadius = 20.dp,
+        shadowElevation = 3.dp,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.bgHover)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -758,6 +826,7 @@ private fun ThreadRowCard(
             color = colors.textMuted
         )
     }
+    }
 }
 
 @Composable
@@ -765,17 +834,21 @@ private fun UserDirectoryCard(
     profile: PublicProfileDoc,
     isFollowing: Boolean,
     isFollower: Boolean,
+    onOpenProfile: () -> Unit,
     onToggleFollow: () -> Unit,
     onChat: () -> Unit
 ) {
     val colors = MelTheme.colors
     val isMutual = isFollowing && isFollower
+    FluidGlassCard(
+        cornerRadius = 20.dp,
+        shadowElevation = 3.dp,
+        onClick = onOpenProfile,
+        modifier = Modifier.fillMaxWidth()
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.bgHover)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -829,23 +902,20 @@ private fun UserDirectoryCard(
                 )
             }
         }
-        Surface(
+        FluidGlassPill(
+            selected = !isFollowing,
+            accentTint = if (!isFollowing) MelCyan else null,
+            shadowElevation = if (!isFollowing) 5.dp else 2.dp,
             onClick = onToggleFollow,
-            shape = CircleShape,
-            color = if (isFollowing) colors.glassSurface else colors.accentSolid,
-            modifier = Modifier.border(
-                1.dp,
-                if (isFollowing) colors.borderHairline else Color.Transparent,
-                CircleShape
-            )
+            modifier = Modifier.testTag("directory_follow_${profile.userId.ifBlank { profile.id }}")
         ) {
             Text(
                 text = if (isFollowing) "Mengikuti" else "Ikuti",
                 fontFamily = PlusJakartaSansFontFamily,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = if (isFollowing) colors.textPrimary else colors.textInverse,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                color = colors.textPrimary,
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
             )
         }
         IconButton(onClick = onChat) {
@@ -856,6 +926,7 @@ private fun UserDirectoryCard(
                 modifier = Modifier.size(19.dp)
             )
         }
+    }
     }
 }
 

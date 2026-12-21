@@ -545,4 +545,74 @@ object MelIcons {
             }
         }
     }
+
+    /** Sleek notification bell */
+    val Bell: ImageVector by lazy {
+        strokeIcon("MelBell") {
+            strokePath(1.75f) {
+                moveTo(18f, 9f)
+                curveTo(18f, 5.69f, 15.31f, 3f, 12f, 3f)
+                curveTo(8.69f, 3f, 6f, 5.69f, 6f, 9f)
+                curveTo(6f, 14.5f, 3.5f, 16.2f, 3.5f, 16.2f)
+                lineTo(20.5f, 16.2f)
+                curveTo(20.5f, 16.2f, 18f, 14.5f, 18f, 9f); close()
+                moveTo(10.1f, 19.2f)
+                curveTo(10.5f, 20.2f, 11.18f, 20.8f, 12f, 20.8f)
+                curveTo(12.82f, 20.8f, 13.5f, 20.2f, 13.9f, 19.2f)
+            }
+        }
+    }
+
+    /** Owner broadcast megaphone */
+    val Megaphone: ImageVector by lazy {
+        strokeIcon("MelMegaphone") {
+            strokePath(1.75f) {
+                moveTo(3.5f, 10.2f); lineTo(3.5f, 13.8f)
+                lineTo(7.2f, 13.8f); lineTo(16.8f, 18.2f); lineTo(16.8f, 5.8f)
+                lineTo(7.2f, 10.2f); close()
+                moveTo(7.2f, 13.8f); lineTo(8.5f, 19.2f)
+                moveTo(19.5f, 9.2f); curveTo(20.8f, 10.2f, 20.8f, 13.8f, 19.5f, 14.8f)
+            }
+        }
+    }
+
+    /** Eye icon for profile view notification */
+    val Eye: ImageVector by lazy {
+        strokeIcon("MelEye") {
+            strokePath(1.75f) {
+                moveTo(2.5f, 12f)
+                curveTo(4.7f, 7.6f, 8.1f, 5.5f, 12f, 5.5f)
+                curveTo(15.9f, 5.5f, 19.3f, 7.6f, 21.5f, 12f)
+                curveTo(19.3f, 16.4f, 15.9f, 18.5f, 12f, 18.5f)
+                curveTo(8.1f, 18.5f, 4.7f, 16.4f, 2.5f, 12f); close()
+            }
+            strokePath(1.8f) {
+                moveTo(14.8f, 12f)
+                curveTo(14.8f, 13.55f, 13.55f, 14.8f, 12f, 14.8f)
+                curveTo(10.45f, 14.8f, 9.2f, 13.55f, 9.2f, 12f)
+                curveTo(9.2f, 10.45f, 10.45f, 9.2f, 12f, 9.2f)
+                curveTo(13.55f, 9.2f, 14.8f, 10.45f, 14.8f, 12f); close()
+            }
+        }
+    }
+
+    /** User plus icon for join / follow notifications */
+    val UserPlus: ImageVector by lazy {
+        strokeIcon("MelUserPlus") {
+            strokePath(1.75f) {
+                moveTo(12.8f, 8.2f)
+                curveTo(12.8f, 10.18f, 11.18f, 11.8f, 9.2f, 11.8f)
+                curveTo(7.22f, 11.8f, 5.6f, 10.18f, 5.6f, 8.2f)
+                curveTo(5.6f, 6.22f, 7.22f, 4.6f, 9.2f, 4.6f)
+                curveTo(11.18f, 4.6f, 12.8f, 6.22f, 12.8f, 8.2f); close()
+                moveTo(3f, 19.4f)
+                curveTo(3f, 16.1f, 5.7f, 14.2f, 9.2f, 14.2f)
+                curveTo(12.7f, 14.2f, 15.4f, 16.1f, 15.4f, 19.4f)
+            }
+            strokePath(1.85f) {
+                moveTo(18.5f, 8.2f); lineTo(18.5f, 13.8f)
+                moveTo(15.7f, 11f); lineTo(21.3f, 11f)
+            }
+        }
+    }
 }

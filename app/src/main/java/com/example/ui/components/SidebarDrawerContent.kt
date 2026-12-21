@@ -193,18 +193,18 @@ fun SidebarDrawerContent(
 
         Spacer(Modifier.height(10.dp))
 
-        // New Chat Frosted Button
-        Surface(
+        // New Chat Fluid Glass Pill
+        FluidGlassPill(
+            shadowElevation = 4.dp,
             onClick = onNewChat,
-            shape = RoundedCornerShape(16.dp),
-            color = colors.glassSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(16.dp))
                 .testTag("sidebar_new_chat_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -226,18 +226,20 @@ fun SidebarDrawerContent(
 
         Spacer(Modifier.height(10.dp))
 
-        // MelChat Social Entry (available in both Percakapan & Agent modes)
-        Surface(
+        // MelChat Social Entry Fluid Glass Pill
+        FluidGlassPill(
+            selected = true,
+            accentTint = MelCyan,
+            shadowElevation = 4.dp,
             onClick = onOpenMelChat,
-            shape = CircleShape,
-            color = colors.glassSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, colors.borderHairline, CircleShape)
                 .testTag("sidebar_melchat_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -266,18 +268,19 @@ fun SidebarDrawerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        // Agent-only Tools Pill (matches reference sidebar highlight)
+        // Agent-only Tools Fluid Glass Pill
         if (isAgentMode) {
-            Surface(
+            FluidGlassPill(
+                shadowElevation = 4.dp,
                 onClick = onOpenTools,
-                shape = CircleShape,
-                color = if (colors.isDark) Color(0xFF1A1B20) else Color(0xFFF2F3F7),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sidebar_tools_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -299,14 +302,16 @@ fun SidebarDrawerContent(
             Spacer(Modifier.height(10.dp))
         }
 
-        // Search Bar
+        // Fluid Glass Search Bar Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.bgHover)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
-                .padding(start = 12.dp, end = 4.dp),
+                .fluidGlass(
+                    shape = CircleShape,
+                    shadowElevation = 3.dp,
+                    cornerRadiusDp = 999.dp
+                )
+                .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -470,13 +475,12 @@ fun SidebarDrawerContent(
             NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")).format(userCredits)
         }
         val cleanHandle = userUsername.trim().removePrefix("@").ifBlank { "meluser" }
-        Surface(
+        FluidGlassCard(
+            cornerRadius = 20.dp,
+            shadowElevation = 4.dp,
             onClick = onOpenProfile,
-            shape = RoundedCornerShape(16.dp),
-            color = colors.bgHover,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
                 .testTag("sidebar_profile_button")
         ) {
             Row(

@@ -308,6 +308,37 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(blockedUid);
       }
+
+      // /users/{userId}/notifications/{notifId}
+      match /notifications/{notifId} {
+        allow get: if isOwner(userId) && isValidId(notifId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(notifId) &&
+                         incoming().keys().hasAll(['recipientUid', 'actorUid', 'actorName', 'actorUsername', 'actorIsDev', 'type', 'message', 'createdAt']) &&
+                         incoming().keys().hasOnly(['recipientUid', 'actorUid', 'actorName', 'actorUsername', 'actorPhotoUrl', 'actorIsDev', 'type', 'message', 'createdAt']) &&
+                         incoming().recipientUid == userId &&
+                         incoming().actorUid == request.auth.uid &&
+                         incoming().actorUid != userId &&
+                         incoming().actorName is string &&
+                         incoming().actorName.size() >= 1 &&
+                         incoming().actorName.size() <= 120 &&
+                         incoming().actorUsername is string &&
+                         incoming().actorUsername.size() <= 32 &&
+                         (!('actorPhotoUrl' in incoming()) || (incoming().actorPhotoUrl is string && incoming().actorPhotoUrl.size() <= 500)) &&
+                         incoming().actorIsDev is bool &&
+                         (incoming().actorIsDev == false || isDevAuth()) &&
+                         incoming().type in ['follow', 'profile_view', 'dm'] &&
+                         incoming().message is string &&
+                         incoming().message.size() >= 1 &&
+                         incoming().message.size() <= 240 &&
+                         incoming().createdAt <= request.time;
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(notifId);
+      }
     }
 
     // MelChat public non-PII profile validation
@@ -324,6 +355,7 @@ service cloud.firestore {
              data.bio.size() <= 200 &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              (!('noteText' in data) || (data.noteText is string && data.noteText.size() <= 80)) &&
+             (!('joinedAt' in data) || (data.joinedAt is timestamp && data.joinedAt <= request.time)) &&
              data.isDev is bool &&
              (data.isDev == false || isDevAuth()) &&
              data.updatedAt is timestamp;
@@ -337,13 +369,13 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'username', 'bio', 'isDev', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
                        isValidId(userId) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().userId == existing().userId &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
@@ -354,8 +386,7 @@ service cloud.firestore {
     // /follows/{followId} where followId == "{followerId}_{targetId}"
     match /follows/{followId} {
       allow get: if isSignedIn() && isValidId(followId);
-      allow list: if isSignedIn() &&
-                     (resource.data.followerId == request.auth.uid || resource.data.targetId == request.auth.uid);
+      allow list: if isSignedIn();
 
       allow create: if isSignedIn() &&
                        isValidId(followId) &&
@@ -474,6 +505,35 @@ service cloud.firestore {
                        incoming().reason.size() <= 300 &&
                        (!('threadId' in incoming()) || (incoming().threadId is string && incoming().threadId.size() <= 260)) &&
                        incoming().createdAt <= request.time;
+    }
+
+    // /ownerBroadcasts/{broadcastId} - official DEV/owner announcements
+    match /ownerBroadcasts/{broadcastId} {
+      allow get: if isSignedIn() && isValidId(broadcastId);
+      allow list: if isSignedIn();
+
+      allow create: if isDevAuth() &&
+                       isValidId(broadcastId) &&
+                       incoming().keys().hasAll(['authorUid', 'authorName', 'authorUsername', 'category', 'title', 'message', 'createdAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'authorName', 'authorUsername', 'authorPhotoUrl', 'category', 'title', 'message', 'createdAt']) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().authorName is string &&
+                       incoming().authorName.size() >= 1 &&
+                       incoming().authorName.size() <= 120 &&
+                       incoming().authorUsername is string &&
+                       incoming().authorUsername.size() <= 32 &&
+                       (!('authorPhotoUrl' in incoming()) || (incoming().authorPhotoUrl is string && incoming().authorPhotoUrl.size() <= 500)) &&
+                       incoming().category in ['update', 'server', 'info'] &&
+                       incoming().title is string &&
+                       incoming().title.size() >= 1 &&
+                       incoming().title.size() <= 100 &&
+                       incoming().message is string &&
+                       incoming().message.size() >= 1 &&
+                       incoming().message.size() <= 500 &&
+                       incoming().createdAt <= request.time;
+
+      allow update: if false;
+      allow delete: if isDevAuth() && isValidId(broadcastId);
     }
   }
 }

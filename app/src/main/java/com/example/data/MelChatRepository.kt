@@ -31,6 +31,8 @@ class MelChatRepository(
     private fun followsCol() = db.collection("follows")
     private fun dmThreadsCol() = db.collection("dmThreads")
     private fun blockedCol(uid: String) = db.collection("users").document(uid).collection("blockedUsers")
+    private fun notificationsCol(uid: String) = db.collection("users").document(uid).collection("notifications")
+    private fun ownerBroadcastsCol() = db.collection("ownerBroadcasts")
     private fun reportsCol() = db.collection("reports")
 
     suspend fun syncMyPublicProfile(
@@ -50,12 +52,15 @@ class MelChatRepository(
             val safeBio = bio.trim().take(200)
             val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
             val ref = publicProfilesCol().document(uid)
+            val existingSnap = runCatching { ref.get().await() }.getOrNull()
+            val hasJoinedAt = existingSnap?.getTimestamp("joinedAt") != null
             val payload = buildMap<String, Any> {
                 put("userId", uid)
                 put("displayName", safeName)
                 put("username", safeUsername)
                 put("bio", safeBio)
                 if (safePhoto.isNotEmpty()) put("photoUrl", safePhoto)
+                if (!hasJoinedAt) put("joinedAt", FieldValue.serverTimestamp())
                 put("isDev", isDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
                 put("updatedAt", FieldValue.serverTimestamp())
             }
@@ -438,6 +443,157 @@ class MelChatRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "dmThreads/$threadId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyNotifications(userId: String): Flow<List<SocialNotificationDoc>> = flow {
+        emitAll(
+            notificationsCol(userId)
+                .limit(60)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        SocialNotificationDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "users/$userId/notifications")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun sendSocialNotification(
+        recipientUid: String,
+        actorUid: String,
+        actorName: String,
+        actorUsername: String,
+        actorPhotoUrl: String?,
+        actorIsDev: Boolean,
+        type: String,
+        message: String
+    ): Result<Unit> {
+        if (recipientUid.isBlank() || actorUid.isBlank() || recipientUid == actorUid) {
+            return Result.success(Unit)
+        }
+        return try {
+            val uid = requireUserId()
+            check(uid == actorUid)
+            val safePhoto = actorPhotoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val payload = buildMap<String, Any> {
+                put("recipientUid", recipientUid)
+                put("actorUid", uid)
+                put("actorName", actorName.trim().ifBlank { "Pengguna Mel" }.take(120))
+                put("actorUsername", normalizeUsername(actorUsername).take(32))
+                if (safePhoto.isNotEmpty()) put("actorPhotoUrl", safePhoto)
+                put("actorIsDev", actorIsDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
+                put("type", type)
+                put("message", message.trim().ifBlank { "berinteraksi dengan Anda" }.take(240))
+                put("createdAt", FieldValue.serverTimestamp())
+            }
+            notificationsCol(recipientUid).document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "users/$recipientUid/notifications")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(userId: String, notifId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            check(uid == userId && notifId.isNotBlank())
+            notificationsCol(uid).document(notifId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$userId/notifications/$notifId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeOwnerBroadcasts(): Flow<List<OwnerBroadcastDoc>> = flow {
+        emitAll(
+            ownerBroadcastsCol()
+                .limit(30)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        OwnerBroadcastDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    handleFirestoreError(fsError ?: error, OperationType.LIST, "ownerBroadcasts")
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun createOwnerBroadcast(
+        authorName: String,
+        authorUsername: String,
+        authorPhotoUrl: String?,
+        category: BroadcastCategory,
+        title: String,
+        message: String
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            if (!isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true)) {
+                return Result.failure(IllegalStateException("Hanya akun DEV owner yang dapat mengirim pengumuman resmi."))
+            }
+            val safeTitle = title.trim().take(100)
+            val safeMessage = message.trim().take(500)
+            if (safeTitle.isEmpty() || safeMessage.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Judul dan pesan pengumuman tidak boleh kosong."))
+            }
+            val safePhoto = authorPhotoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val payload = buildMap<String, Any> {
+                put("authorUid", uid)
+                put("authorName", authorName.trim().ifBlank { "Owner Mel AI" }.take(120))
+                put("authorUsername", normalizeUsername(authorUsername).ifBlank { "mel" }.take(32))
+                if (safePhoto.isNotEmpty()) put("authorPhotoUrl", safePhoto)
+                put("category", category.raw)
+                put("title", safeTitle)
+                put("message", safeMessage)
+                put("createdAt", FieldValue.serverTimestamp())
+            }
+            ownerBroadcastsCol().document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "ownerBroadcasts")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOwnerBroadcast(broadcastId: String): Result<Unit> {
+        return try {
+            requireUserId()
+            if (!isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true)) {
+                return Result.failure(IllegalStateException("Hanya akun DEV owner yang dapat menghapus pengumuman."))
+            }
+            ownerBroadcastsCol().document(broadcastId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "ownerBroadcasts/$broadcastId")
             Result.failure(e)
         }
     }
