@@ -318,7 +318,7 @@ service cloud.firestore {
                          isValidId(userId) &&
                          isValidId(notifId) &&
                          incoming().keys().hasAll(['recipientUid', 'actorUid', 'actorName', 'actorUsername', 'actorIsDev', 'type', 'message', 'createdAt']) &&
-                         incoming().keys().hasOnly(['recipientUid', 'actorUid', 'actorName', 'actorUsername', 'actorPhotoUrl', 'actorIsDev', 'type', 'message', 'createdAt']) &&
+                         incoming().keys().hasOnly(['recipientUid', 'actorUid', 'actorName', 'actorUsername', 'actorPhotoUrl', 'actorAvatarData', 'actorIsDev', 'type', 'message', 'createdAt']) &&
                          incoming().recipientUid == userId &&
                          incoming().actorUid == request.auth.uid &&
                          incoming().actorUid != userId &&
@@ -328,6 +328,7 @@ service cloud.firestore {
                          incoming().actorUsername is string &&
                          incoming().actorUsername.size() <= 32 &&
                          (!('actorPhotoUrl' in incoming()) || (incoming().actorPhotoUrl is string && incoming().actorPhotoUrl.size() <= 500)) &&
+                         (!('actorAvatarData' in incoming()) || (incoming().actorAvatarData is string && incoming().actorAvatarData.size() <= 80000)) &&
                          incoming().actorIsDev is bool &&
                          (incoming().actorIsDev == false || isDevAuth()) &&
                          incoming().type in ['follow', 'profile_view', 'dm'] &&
@@ -354,6 +355,8 @@ service cloud.firestore {
              data.bio is string &&
              data.bio.size() <= 200 &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('avatarData' in data) || (data.avatarData is string && data.avatarData.size() <= 80000)) &&
+             (!('bannerData' in data) || (data.bannerData is string && data.bannerData.size() <= 200000)) &&
              (!('noteText' in data) || (data.noteText is string && data.noteText.size() <= 80)) &&
              (!('joinedAt' in data) || (data.joinedAt is timestamp && data.joinedAt <= request.time)) &&
              data.isDev is bool &&
@@ -369,13 +372,13 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'username', 'bio', 'isDev', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
                        isValidId(userId) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().userId == existing().userId &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
@@ -515,7 +518,7 @@ service cloud.firestore {
       allow create: if isDevAuth() &&
                        isValidId(broadcastId) &&
                        incoming().keys().hasAll(['authorUid', 'authorName', 'authorUsername', 'category', 'title', 'message', 'createdAt']) &&
-                       incoming().keys().hasOnly(['authorUid', 'authorName', 'authorUsername', 'authorPhotoUrl', 'category', 'title', 'message', 'createdAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'authorName', 'authorUsername', 'authorPhotoUrl', 'authorAvatarData', 'category', 'title', 'message', 'createdAt']) &&
                        incoming().authorUid == request.auth.uid &&
                        incoming().authorName is string &&
                        incoming().authorName.size() >= 1 &&
@@ -523,6 +526,7 @@ service cloud.firestore {
                        incoming().authorUsername is string &&
                        incoming().authorUsername.size() <= 32 &&
                        (!('authorPhotoUrl' in incoming()) || (incoming().authorPhotoUrl is string && incoming().authorPhotoUrl.size() <= 500)) &&
+                       (!('authorAvatarData' in incoming()) || (incoming().authorAvatarData is string && incoming().authorAvatarData.size() <= 80000)) &&
                        incoming().category in ['update', 'server', 'info'] &&
                        incoming().title is string &&
                        incoming().title.size() >= 1 &&

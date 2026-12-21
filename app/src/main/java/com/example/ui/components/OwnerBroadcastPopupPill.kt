@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BroadcastCategory
 import com.example.data.OwnerBroadcastDoc
+import com.example.data.PublicProfileDoc
 import com.example.ui.theme.AgentOrange
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
@@ -52,6 +52,9 @@ import com.example.ui.theme.PlusJakartaSansFontFamily
 @Composable
 fun OwnerBroadcastPopupPill(
     broadcast: OwnerBroadcastDoc?,
+    authorProfile: PublicProfileDoc? = null,
+    myUid: String = "",
+    myAvatarBitmap: Bitmap? = null,
     onOpenNotifications: () -> Unit,
     onDismiss: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -105,19 +108,25 @@ fun OwnerBroadcastPopupPill(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                            val resolvedAvatarBmp = if (broadcast.authorUid == myUid) myAvatarBitmap else null
+                            val resolvedAvatarData = authorProfile?.avatarData?.ifBlank { null }
+                                ?: broadcast.authorAvatarData.ifBlank { null }
+                            val resolvedPhotoUrl = authorProfile?.photoUrl?.ifBlank { null }
+                                ?: broadcast.authorPhotoUrl.ifBlank { null }
                             ProfileAvatarRing(
                                 displayName = broadcast.authorName,
-                                avatarBitmap = null,
+                                avatarBitmap = resolvedAvatarBmp,
                                 isDev = true,
                                 size = 34.dp,
                                 ringWidth = 2.dp,
                                 fontSize = 11.sp,
-                                photoUrl = broadcast.authorPhotoUrl,
+                                photoUrl = resolvedPhotoUrl,
+                                avatarData = resolvedAvatarData,
                                 contentDescription = "Foto owner ${broadcast.authorName}"
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -134,14 +143,22 @@ fun OwnerBroadcastPopupPill(
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     DevBadgePill()
-                                    Text(
-                                        text = "· ${category.badgeLabel}",
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.textMuted,
-                                        maxLines = 1
-                                    )
+                                    RotatingConicBorderPill(
+                                        gradientColors = broadcastCategoryConicColors(category),
+                                        borderWidth = 1.2.dp,
+                                        rotationDurationMs = 6000
+                                    ) {
+                                        Text(
+                                            text = category.badgeLabel,
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = broadcast.title,

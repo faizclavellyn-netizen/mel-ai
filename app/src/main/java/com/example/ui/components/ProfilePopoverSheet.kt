@@ -931,7 +931,7 @@ fun ProfileStatPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = count.toString(),
+                text = com.example.data.formatCountId(count),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,

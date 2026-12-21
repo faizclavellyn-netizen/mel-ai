@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -60,10 +61,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AgentSkillDoc
+import com.example.data.DEV_DISPLAY_FOLLOWERS
+import com.example.data.DEV_DISPLAY_FOLLOWING
 import com.example.data.DmMessageDoc
 import com.example.data.DmThreadDoc
 import com.example.data.MelChatTab
 import com.example.data.PublicProfileDoc
+import com.example.data.formatCountId
 import com.example.ui.MelChatSocialViewModel
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -115,17 +119,33 @@ fun MelChatSocialOverlay(
     val myPublicProfile = profileById[myUid]
     val installedSkillSlugs = remember(mySkills) { mySkills.map { it.slug }.toSet() }
 
-    // Filter out blocked users and self from discovery
-    val visibleOthers = remember(publicProfiles, blockedIds, myUid, uiState.searchQuery) {
+    val mutualIds = remember(followingIds, followerIds) {
+        followingIds intersect followerIds
+    }
+
+    // Strict username-only search: strangers are NEVER shown unless actively searched by @username
+    val searchResults = remember(publicProfiles, blockedIds, myUid, uiState.searchQuery) {
+        val q = uiState.searchQuery.trim().lowercase().removePrefix("@")
+        if (q.isEmpty()) {
+            emptyList()
+        } else {
+            publicProfiles.filter { p ->
+                val pid = p.userId.ifBlank { p.id }
+                val handle = p.username.trim().lowercase().removePrefix("@")
+                pid != myUid && pid !in blockedIds && handle.contains(q)
+            }
+        }
+    }
+
+    val contactProfiles = remember(publicProfiles, blockedIds, myUid, mutualIds, uiState.searchQuery) {
         val q = uiState.searchQuery.trim().lowercase().removePrefix("@")
         publicProfiles.filter { p ->
             val pid = p.userId.ifBlank { p.id }
-            pid != myUid && pid !in blockedIds && (
-                q.isEmpty() ||
-                    p.displayName.lowercase().contains(q) ||
-                    p.username.lowercase().contains(q) ||
-                    p.bio.lowercase().contains(q)
-                )
+            val handle = p.username.trim().lowercase().removePrefix("@")
+            pid != myUid &&
+                pid !in blockedIds &&
+                pid in mutualIds &&
+                (q.isEmpty() || handle.contains(q))
         }
     }
 
@@ -202,11 +222,12 @@ fun MelChatSocialOverlay(
                     searchQuery = uiState.searchQuery,
                     followingIds = followingIds,
                     followerIds = followerIds,
+                    mutualIds = mutualIds,
                     inboxThreads = inboxThreads,
                     requestThreads = requestThreads,
-                    visibleOthers = visibleOthers,
+                    searchResults = searchResults,
+                    contactProfiles = contactProfiles,
                     profileById = profileById,
-                    allPublicProfiles = publicProfiles,
                     notifications = notifications,
                     ownerBroadcasts = ownerBroadcasts,
                     onSelectTab = socialViewModel::selectTab,
@@ -302,16 +323,17 @@ fun MelChatSocialOverlay(
 
     uiState.inspectingProfile?.let { targetProfile ->
         val targetUid = targetProfile.userId.ifBlank { targetProfile.id }
+        val liveTargetProfile = profileById[targetUid] ?: targetProfile
         PublicProfileSheet(
-            profile = targetProfile,
+            profile = liveTargetProfile,
             isFollowing = targetUid in followingIds,
             isBlocked = targetUid in blockedIds,
             followersCount = inspectingFollowersCount,
             followingCount = inspectingFollowingCount,
             onToggleFollow = { socialViewModel.toggleFollow(targetUid) },
             onMessage = { socialViewModel.openChatWith(targetUid) },
-            onReport = { socialViewModel.openReportDialog(targetProfile) },
-            onBlock = { socialViewModel.openBlockDialog(targetProfile) },
+            onReport = { socialViewModel.openReportDialog(liveTargetProfile) },
+            onBlock = { socialViewModel.openBlockDialog(liveTargetProfile) },
             onUnblock = { socialViewModel.unblockUser(targetUid) },
             onDismiss = socialViewModel::closeProfile
         )
@@ -331,11 +353,12 @@ private fun MelChatHubContent(
     searchQuery: String,
     followingIds: Set<String>,
     followerIds: Set<String>,
+    mutualIds: Set<String>,
     inboxThreads: List<DmThreadDoc>,
     requestThreads: List<DmThreadDoc>,
-    visibleOthers: List<PublicProfileDoc>,
+    searchResults: List<PublicProfileDoc>,
+    contactProfiles: List<PublicProfileDoc>,
     profileById: Map<String, PublicProfileDoc>,
-    allPublicProfiles: List<PublicProfileDoc>,
     notifications: List<com.example.data.SocialNotificationDoc>,
     ownerBroadcasts: List<com.example.data.OwnerBroadcastDoc>,
     onSelectTab: (MelChatTab) -> Unit,
@@ -350,9 +373,15 @@ private fun MelChatHubContent(
     onDismiss: () -> Unit
 ) {
     val colors = MelTheme.colors
-    val notesUsers = remember(visibleOthers) {
-        visibleOthers.filter { it.noteText.isNotBlank() }.take(14)
+    // Notes strip strictly shows self + mutual MelChat contacts only (no strangers)
+    val notesUsers = remember(contactProfiles, mutualIds) {
+        contactProfiles.filter {
+            val uid = it.userId.ifBlank { it.id }
+            uid in mutualIds && it.noteText.isNotBlank()
+        }.take(14)
     }
+    val headerFollowersText = formatCountId(if (isDevAccount) DEV_DISPLAY_FOLLOWERS else followerIds.size)
+    val headerFollowingText = formatCountId(if (isDevAccount) DEV_DISPLAY_FOLLOWING else followingIds.size)
 
     Column(
         modifier = Modifier
@@ -360,15 +389,18 @@ private fun MelChatHubContent(
             .windowInsetsPadding(WindowInsets.statusBars)
             .navigationBarsPadding()
     ) {
-        // Header
+        // Header (left column weighted so long @username never squishes or distorts + Catatan pill)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("melchat_close_button")
@@ -380,19 +412,22 @@ private fun MelChatHubContent(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "MelChat",
                         fontFamily = NewsreaderFontFamily,
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1
                     )
                     Text(
-                        text = "@${myUsername.ifBlank { "meluser" }} · ${followerIds.size} pengikut · ${followingIds.size} mengikuti",
+                        text = "@${myUsername.ifBlank { "meluser" }} · $headerFollowersText pengikut · $headerFollowingText mengikuti",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.5.sp,
-                        color = colors.textMuted
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -409,12 +444,14 @@ private fun MelChatHubContent(
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.5.sp,
                     color = colors.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
         }
 
-        // Notes horizontal strip (Instagram Notes vibe)
+        // Notes horizontal strip (self + mutual MelChat contacts only)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -425,6 +462,7 @@ private fun MelChatHubContent(
                     noteText = myNoteText.ifBlank { "Tulis status…" },
                     avatarBitmap = myAvatarBitmap,
                     photoUrl = myPhotoUrl,
+                    avatarData = null,
                     isDev = isDevAccount,
                     isPlaceholder = myNoteText.isBlank(),
                     onClick = onOpenNoteDialog
@@ -436,6 +474,7 @@ private fun MelChatHubContent(
                     noteText = user.noteText,
                     avatarBitmap = null,
                     photoUrl = user.photoUrl,
+                    avatarData = user.avatarData,
                     isDev = user.isDev,
                     isPlaceholder = false,
                     onClick = { onOpenProfile(user) }
@@ -470,10 +509,12 @@ private fun MelChatHubContent(
             ) {
                 if (searchQuery.isEmpty()) {
                     Text(
-                        text = "Cari @username atau nama pengguna…",
+                        text = "Cari berdasarkan @username…",
                         fontFamily = PlusJakartaSansFontFamily,
                         fontSize = 13.sp,
-                        color = colors.textMuted
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 BasicTextField(
@@ -566,10 +607,10 @@ private fun MelChatHubContent(
             MelChatNotificationsTab(
                 isDevAccount = isDevAccount,
                 myUid = myUid,
+                myAvatarBitmap = myAvatarBitmap,
                 broadcasts = ownerBroadcasts,
                 notifications = notifications,
                 profilesByUid = profileById,
-                joinedProfiles = allPublicProfiles,
                 onOpenProfile = onOpenProfile,
                 onOpenChat = onOpenChat,
                 onDeleteNotification = onDeleteNotification,
@@ -590,7 +631,7 @@ private fun MelChatHubContent(
                         item {
                             MelChatEmptyState(
                                 title = "Belum ada pesan",
-                                subtitle = "Cari teman di tab Jelajahi untuk mulai mengobrol atau berbagi keahlian Agent."
+                                subtitle = "Cari pengguna lewat @username di tab Cari, lalu saling mengikuti untuk menjadi kontak MelChat."
                             )
                         }
                     } else {
@@ -611,7 +652,7 @@ private fun MelChatHubContent(
                         item {
                             MelChatEmptyState(
                                 title = "Tidak ada permintaan pesan",
-                                subtitle = "Pesan dari pengguna yang belum kamu ikuti akan tampil di sini."
+                                subtitle = "Pesan dari pengguna yang belum saling mengikuti akan tampil di sini."
                             )
                         }
                     } else {
@@ -631,15 +672,23 @@ private fun MelChatHubContent(
                 MelChatTab.NOTIFICATIONS -> Unit
 
                 MelChatTab.EXPLORE -> {
-                    if (visibleOthers.isEmpty()) {
+                    val cleanQuery = searchQuery.trim().removePrefix("@")
+                    if (cleanQuery.isEmpty()) {
                         item {
                             MelChatEmptyState(
-                                title = "Belum ada pengguna lain",
-                                subtitle = "Pengguna Mel AI lain akan otomatis tampil di sini saat mereka masuk ke aplikasi."
+                                title = "Cari pengguna via @username",
+                                subtitle = "Akun pengguna lain tidak ditampilkan langsung. Ketik username untuk menemukan akun, lalu saling mengikuti untuk menjadi kontak MelChat."
+                            )
+                        }
+                    } else if (searchResults.isEmpty()) {
+                        item {
+                            MelChatEmptyState(
+                                title = "Tidak ditemukan",
+                                subtitle = "Tidak ada pengguna dengan username yang cocok dengan \"@$cleanQuery\"."
                             )
                         }
                     } else {
-                        items(visibleOthers, key = { it.userId.ifBlank { it.id } }) { user ->
+                        items(searchResults, key = { it.userId.ifBlank { it.id } }) { user ->
                             val uid = user.userId.ifBlank { user.id }
                             UserDirectoryCard(
                                 profile = user,
@@ -654,19 +703,15 @@ private fun MelChatHubContent(
                 }
 
                 MelChatTab.FRIENDS -> {
-                    val friendProfiles = visibleOthers.filter {
-                        val uid = it.userId.ifBlank { it.id }
-                        uid in followingIds || uid in followerIds
-                    }
-                    if (friendProfiles.isEmpty()) {
+                    if (contactProfiles.isEmpty()) {
                         item {
                             MelChatEmptyState(
-                                title = "Daftar teman masih kosong",
-                                subtitle = "Ikuti pengguna lain di tab Jelajahi untuk melihat mereka di sini."
+                                title = "Belum ada kontak MelChat",
+                                subtitle = "Cari pengguna lewat @username lalu saling mengikuti untuk otomatis menjadi satu kontak MelChat."
                             )
                         }
                     } else {
-                        items(friendProfiles, key = { "friend_${it.userId.ifBlank { it.id }}" }) { user ->
+                        items(contactProfiles, key = { "contact_${it.userId.ifBlank { it.id }}" }) { user ->
                             val uid = user.userId.ifBlank { user.id }
                             UserDirectoryCard(
                                 profile = user,
@@ -691,6 +736,7 @@ private fun NoteBubbleItem(
     noteText: String,
     avatarBitmap: Bitmap?,
     photoUrl: String?,
+    avatarData: String?,
     isDev: Boolean,
     isPlaceholder: Boolean,
     onClick: () -> Unit
@@ -699,19 +745,21 @@ private fun NoteBubbleItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(78.dp)
+            .width(88.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp)
     ) {
         Box(
             modifier = Modifier
+                .widthIn(min = 52.dp, max = 86.dp)
                 .fluidGlass(
                     shape = RoundedCornerShape(14.dp),
                     shadowElevation = 3.dp,
                     cornerRadiusDp = 14.dp
                 )
-                .padding(horizontal = 8.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = noteText,
@@ -729,6 +777,7 @@ private fun NoteBubbleItem(
             displayName = name,
             avatarBitmap = avatarBitmap,
             photoUrl = photoUrl,
+            avatarData = avatarData,
             isDev = isDev,
             size = 48.dp,
             ringWidth = 2.dp,
@@ -741,7 +790,9 @@ private fun NoteBubbleItem(
             fontSize = 11.sp,
             color = colors.textSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -776,6 +827,7 @@ private fun ThreadRowCard(
             displayName = name,
             avatarBitmap = null,
             photoUrl = peer?.photoUrl,
+            avatarData = peer?.avatarData,
             isDev = peer?.isDev == true,
             size = 46.dp,
             ringWidth = 2.dp,
@@ -860,6 +912,7 @@ private fun UserDirectoryCard(
             displayName = profile.displayName,
             avatarBitmap = null,
             photoUrl = profile.photoUrl,
+            avatarData = profile.avatarData,
             isDev = profile.isDev,
             size = 46.dp,
             ringWidth = 2.dp,

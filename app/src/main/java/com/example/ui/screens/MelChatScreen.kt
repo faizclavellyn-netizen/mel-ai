@@ -234,6 +234,8 @@ fun MelChatScreen(
         OwnerNotificationHelper.postOwnerBroadcastIfNew(context, latest)
     }
 
+    val publicProfiles by socialViewModel.publicProfiles.collectAsStateWithLifecycle()
+
     // Locally persisted custom profile avatar & banner (image or video, zero-permission Photo Picker)
     var avatarBitmap by remember(viewModel.currentUserId) {
         mutableStateOf(ProfileMediaStore.loadAvatar(context, viewModel.currentUserId))
@@ -241,6 +243,26 @@ fun MelChatScreen(
     var bannerMedia by remember(viewModel.currentUserId) {
         mutableStateOf(ProfileMediaStore.loadBannerMedia(context, viewModel.currentUserId))
     }
+    var avatarBase64 by remember(viewModel.currentUserId) { mutableStateOf<String?>(null) }
+    var bannerBase64 by remember(viewModel.currentUserId) { mutableStateOf<String?>(null) }
+    val isDevAccount = viewModel.isDevAccount
+
+    val effectiveDisplayName = profile?.displayName?.ifBlank { viewModel.userDisplayName } ?: viewModel.userDisplayName
+    val effectiveEmail = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail
+    val effectiveUsername = profile?.username?.ifBlank { defaultUsernameFrom(effectiveDisplayName, effectiveEmail) }
+        ?: defaultUsernameFrom(effectiveDisplayName, effectiveEmail)
+    val effectiveBio = profile?.bio.orEmpty()
+    val effectiveCredits = profile?.credits ?: MAX_MEL_CREDITS
+    val showOnboarding = profile != null && profile?.onboardingCompleted == false
+
+    // Keep compressed Base64 copies in sync with local avatar & banner so other users & owner broadcasts show them
+    LaunchedEffect(avatarBitmap) {
+        avatarBase64 = if (avatarBitmap != null) ProfileMediaStore.encodeAvatarBase64(avatarBitmap) else ""
+    }
+    LaunchedEffect(bannerMedia) {
+        bannerBase64 = if (bannerMedia != null) ProfileMediaStore.encodeBannerBase64(bannerMedia) else ""
+    }
+
     val profileAvatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -249,6 +271,19 @@ fun MelChatScreen(
                 val saved = ProfileMediaStore.saveAvatar(context, viewModel.currentUserId, uri)
                 if (saved != null) {
                     avatarBitmap = saved
+                    val encoded = ProfileMediaStore.encodeAvatarBase64(saved)
+                    avatarBase64 = encoded
+                    if (profile != null) {
+                        socialViewModel.syncMyProfile(
+                            displayName = effectiveDisplayName,
+                            username = effectiveUsername,
+                            bio = effectiveBio,
+                            photoUrl = myGooglePhotoUrl,
+                            avatarData = encoded,
+                            bannerData = bannerBase64,
+                            isDev = isDevAccount
+                        )
+                    }
                     viewModel.showToast("Foto profil diperbarui")
                 } else {
                     viewModel.showToast("Gagal memuat foto profil")
@@ -264,6 +299,19 @@ fun MelChatScreen(
                 ProfileMediaStore.saveBannerMedia(context, viewModel.currentUserId, uri)
                     .onSuccess { media ->
                         bannerMedia = media
+                        val encoded = ProfileMediaStore.encodeBannerBase64(media)
+                        bannerBase64 = encoded
+                        if (profile != null) {
+                            socialViewModel.syncMyProfile(
+                                displayName = effectiveDisplayName,
+                                username = effectiveUsername,
+                                bio = effectiveBio,
+                                photoUrl = myGooglePhotoUrl,
+                                avatarData = avatarBase64,
+                                bannerData = encoded,
+                                isDev = isDevAccount
+                            )
+                        }
                         val label = if (media is BannerMedia.Video) "Banner video diperbarui" else "Banner foto diperbarui"
                         viewModel.showToast(label)
                     }
@@ -273,23 +321,24 @@ fun MelChatScreen(
             }
         }
     }
-    val isDevAccount = viewModel.isDevAccount
 
-    val effectiveDisplayName = profile?.displayName?.ifBlank { viewModel.userDisplayName } ?: viewModel.userDisplayName
-    val effectiveEmail = profile?.email?.ifBlank { viewModel.userEmail } ?: viewModel.userEmail
-    val effectiveUsername = profile?.username?.ifBlank { defaultUsernameFrom(effectiveDisplayName, effectiveEmail) }
-        ?: defaultUsernameFrom(effectiveDisplayName, effectiveEmail)
-    val effectiveBio = profile?.bio.orEmpty()
-    val effectiveCredits = profile?.credits ?: MAX_MEL_CREDITS
-    val showOnboarding = profile != null && profile?.onboardingCompleted == false
-
-    LaunchedEffect(effectiveDisplayName, effectiveUsername, effectiveBio, myGooglePhotoUrl, isDevAccount) {
-        if (profile != null) {
+    LaunchedEffect(
+        effectiveDisplayName,
+        effectiveUsername,
+        effectiveBio,
+        myGooglePhotoUrl,
+        avatarBase64,
+        bannerBase64,
+        isDevAccount
+    ) {
+        if (profile != null && avatarBase64 != null && bannerBase64 != null) {
             socialViewModel.syncMyProfile(
                 displayName = effectiveDisplayName,
                 username = effectiveUsername,
                 bio = effectiveBio,
                 photoUrl = myGooglePhotoUrl,
+                avatarData = avatarBase64,
+                bannerData = bannerBase64,
                 isDev = isDevAccount
             )
         }
@@ -590,6 +639,7 @@ fun MelChatScreen(
                                 ProfileAvatarRing(
                                     displayName = effectiveDisplayName,
                                     avatarBitmap = avatarBitmap,
+                                    photoUrl = myGooglePhotoUrl,
                                     isDev = isDevAccount,
                                     size = 34.dp,
                                     ringWidth = 2.dp,
@@ -601,8 +651,16 @@ fun MelChatScreen(
                     }
 
                     // Dynamic Island Owner/DEV Broadcast Popup (terlihat langsung di Mel AI tanpa buka MelChat)
+                    val activeAuthorProfile = remember(publicProfiles, activePopupBroadcast?.authorUid) {
+                        activePopupBroadcast?.authorUid?.let { uid ->
+                            publicProfiles.firstOrNull { it.userId == uid || it.id == uid }
+                        }
+                    }
                     OwnerBroadcastPopupPill(
                         broadcast = activePopupBroadcast,
+                        authorProfile = activeAuthorProfile,
+                        myUid = viewModel.currentUserId,
+                        myAvatarBitmap = avatarBitmap,
                         onOpenNotifications = {
                             socialViewModel.selectTab(MelChatTab.NOTIFICATIONS)
                             showMelChatOverlay = true
@@ -892,8 +950,8 @@ fun MelChatScreen(
             currentModel = uiState.modelMode,
             avatarBitmap = avatarBitmap,
             bannerMedia = bannerMedia,
-            followersCount = myFollowerIds.size,
-            followingCount = myFollowingIds.size,
+            followersCount = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWERS else myFollowerIds.size,
+            followingCount = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWING else myFollowingIds.size,
             onPickAvatar = {
                 profileAvatarPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -908,6 +966,18 @@ fun MelChatScreen(
                 scope.launch {
                     ProfileMediaStore.clearBanner(context, viewModel.currentUserId)
                     bannerMedia = null
+                    bannerBase64 = ""
+                    if (profile != null) {
+                        socialViewModel.syncMyProfile(
+                            displayName = effectiveDisplayName,
+                            username = effectiveUsername,
+                            bio = effectiveBio,
+                            photoUrl = myGooglePhotoUrl,
+                            avatarData = avatarBase64,
+                            bannerData = "",
+                            isDev = isDevAccount
+                        )
+                    }
                     viewModel.showToast("Banner profil dihapus")
                 }
             },

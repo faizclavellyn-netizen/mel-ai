@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.ProfileMediaStore
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelTheme
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -54,9 +56,13 @@ fun ProfileAvatarRing(
     fontSize: TextUnit = 11.sp,
     contentDescription: String = "Foto profil",
     photoUrl: String? = null,
+    avatarData: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = MelTheme.colors.isDark
+    val effectiveBitmap = remember(avatarBitmap, avatarData) {
+        avatarBitmap ?: ProfileMediaStore.decodeBase64Bitmap(avatarData)
+    }
     val rotation = if (isDev) {
         val infinite = rememberInfiniteTransition(label = "devConicRing")
         val deg by infinite.animateFloat(
@@ -127,9 +133,9 @@ fun ProfileAvatarRing(
                 .background(Color(0xFF191F2E)),
             contentAlignment = Alignment.Center
         ) {
-            if (avatarBitmap != null) {
+            if (effectiveBitmap != null) {
                 Image(
-                    bitmap = avatarBitmap.asImageBitmap(),
+                    bitmap = effectiveBitmap.asImageBitmap(),
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

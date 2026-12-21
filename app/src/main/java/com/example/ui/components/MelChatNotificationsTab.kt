@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,10 +57,10 @@ import java.util.Locale
 fun MelChatNotificationsTab(
     isDevAccount: Boolean,
     myUid: String,
+    myAvatarBitmap: Bitmap? = null,
     broadcasts: List<OwnerBroadcastDoc>,
     notifications: List<SocialNotificationDoc>,
     profilesByUid: Map<String, PublicProfileDoc>,
-    joinedProfiles: List<PublicProfileDoc>,
     onOpenProfile: (PublicProfileDoc) -> Unit,
     onOpenChat: (String) -> Unit,
     onDeleteNotification: (String) -> Unit,
@@ -67,14 +68,6 @@ fun MelChatNotificationsTab(
     onDeleteBroadcast: (String) -> Unit
 ) {
     val colors = MelTheme.colors
-    val recentJoins = remember(joinedProfiles, myUid) {
-        joinedProfiles
-            .filter { it.userId != myUid && it.userId.isNotBlank() }
-            .sortedByDescending {
-                it.joinedAt?.toDate()?.time ?: it.updatedAt?.toDate()?.time ?: 0L
-            }
-            .take(15)
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -125,14 +118,17 @@ fun MelChatNotificationsTab(
                 SectionMiniHeader("Pemberitahuan Owner")
             }
             items(broadcasts, key = { "bc_${it.id}" }) { bc ->
+                val authorProfile = profilesByUid[bc.authorUid]
                 OwnerBroadcastCard(
                     broadcast = bc,
+                    authorProfile = authorProfile,
+                    myUid = myUid,
+                    myAvatarBitmap = myAvatarBitmap,
                     canDelete = isDevAccount,
                     onDelete = { onDeleteBroadcast(bc.id) },
                     onTapAuthor = {
-                        val author = profilesByUid[bc.authorUid]
-                        if (author != null && author.userId != myUid) {
-                            onOpenProfile(author)
+                        if (authorProfile != null && authorProfile.userId != myUid) {
+                            onOpenProfile(authorProfile)
                         }
                     }
                 )
@@ -154,19 +150,7 @@ fun MelChatNotificationsTab(
             }
         }
 
-        if (recentJoins.isNotEmpty()) {
-            item(key = "hdr_joined") {
-                SectionMiniHeader("Bergabung ke Mel AI")
-            }
-            items(recentJoins, key = { "join_${it.userId}" }) { user ->
-                JoinedUserRow(
-                    profile = user,
-                    onClick = { onOpenProfile(user) }
-                )
-            }
-        }
-
-        if (broadcasts.isEmpty() && notifications.isEmpty() && recentJoins.isEmpty()) {
+        if (broadcasts.isEmpty() && notifications.isEmpty()) {
             item(key = "notif_empty") {
                 Box(
                     modifier = Modifier
@@ -201,6 +185,9 @@ private fun SectionMiniHeader(title: String) {
 @Composable
 private fun OwnerBroadcastCard(
     broadcast: OwnerBroadcastDoc,
+    authorProfile: PublicProfileDoc?,
+    myUid: String,
+    myAvatarBitmap: Bitmap?,
     canDelete: Boolean,
     onDelete: () -> Unit,
     onTapAuthor: () -> Unit
@@ -212,7 +199,15 @@ private fun OwnerBroadcastCard(
         BroadcastCategory.SERVER -> AgentOrange
         BroadcastCategory.INFO -> MelViolet
     }
-    val ownerHandle = broadcast.authorUsername.trim().removePrefix("@").ifBlank { "mel" }
+    val ownerHandle = (authorProfile?.username?.ifBlank { null } ?: broadcast.authorUsername)
+        .trim()
+        .removePrefix("@")
+        .ifBlank { "mel" }
+    val resolvedAvatarBmp = if (broadcast.authorUid == myUid) myAvatarBitmap else null
+    val resolvedAvatarData = authorProfile?.avatarData?.ifBlank { null }
+        ?: broadcast.authorAvatarData.ifBlank { null }
+    val resolvedPhotoUrl = authorProfile?.photoUrl?.ifBlank { null }
+        ?: broadcast.authorPhotoUrl.ifBlank { null }
     val timeText = formatNotifTime(broadcast.createdAt?.toDate())
 
     FluidGlassCard(
@@ -243,15 +238,19 @@ private fun OwnerBroadcastCard(
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     ProfileAvatarRing(
-                        displayName = broadcast.authorName,
-                        avatarBitmap = null,
+                        displayName = authorProfile?.displayName?.ifBlank { null } ?: broadcast.authorName,
+                        avatarBitmap = resolvedAvatarBmp,
                         isDev = true,
                         size = 38.dp,
                         ringWidth = 2.dp,
                         fontSize = 12.sp,
-                        photoUrl = broadcast.authorPhotoUrl
+                        photoUrl = resolvedPhotoUrl,
+                        avatarData = resolvedAvatarData
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -263,17 +262,41 @@ private fun OwnerBroadcastCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             DevBadgePill()
                         }
-                        Text(
-                            text = "${category.badgeLabel}${if (timeText.isNotEmpty()) " · $timeText" else ""}",
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontSize = 11.sp,
-                            color = colors.textMuted,
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RotatingConicBorderPill(
+                                gradientColors = broadcastCategoryConicColors(category),
+                                borderWidth = 1.3.dp,
+                                rotationDurationMs = 5800
+                            ) {
+                                Text(
+                                    text = category.badgeLabel,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (timeText.isNotEmpty()) {
+                                Text(
+                                    text = timeText,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 10.5.sp,
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -372,7 +395,8 @@ private fun ActivityNotificationRow(
                     size = 42.dp,
                     ringWidth = 2.dp,
                     fontSize = 13.sp,
-                    photoUrl = actorProfile.photoUrl.ifBlank { notif.actorPhotoUrl }
+                    photoUrl = actorProfile.photoUrl.ifBlank { notif.actorPhotoUrl },
+                    avatarData = actorProfile.avatarData.ifBlank { notif.actorAvatarData }
                 )
             }
             Column(
@@ -432,84 +456,6 @@ private fun ActivityNotificationRow(
 }
 
 @Composable
-private fun JoinedUserRow(
-    profile: PublicProfileDoc,
-    onClick: () -> Unit
-) {
-    val colors = MelTheme.colors
-    val handle = profile.username.trim().removePrefix("@").ifBlank { "meluser" }
-    val timeText = formatNotifTime((profile.joinedAt ?: profile.updatedAt)?.toDate())
-
-    FluidGlassCard(
-        cornerRadius = 20.dp,
-        shadowElevation = 3.dp,
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("joined_user_notif_${profile.userId}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ProfileAvatarRing(
-                displayName = profile.displayName,
-                avatarBitmap = null,
-                isDev = profile.isDev,
-                size = 42.dp,
-                ringWidth = 2.dp,
-                fontSize = 13.sp,
-                photoUrl = profile.photoUrl
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "@$handle sudah bergabung ke MelAI",
-                        fontFamily = PlusJakartaSansFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (profile.isDev) DevBadgePill()
-                }
-                Text(
-                    text = "${profile.displayName}${if (timeText.isNotEmpty()) " · $timeText" else ""}",
-                    fontFamily = PlusJakartaSansFontFamily,
-                    fontSize = 11.sp,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            FluidGlassPill(
-                shadowElevation = 2.dp
-            ) {
-                Text(
-                    text = "Profil",
-                    fontFamily = PlusJakartaSansFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun OwnerBroadcastComposerDialog(
     isPublishing: Boolean,
     onPublish: (category: BroadcastCategory, title: String, message: String) -> Unit,
@@ -557,15 +503,17 @@ fun OwnerBroadcastComposerDialog(
                 ) {
                     BroadcastCategory.entries.forEach { cat ->
                         val selected = category == cat
-                        val accent = when (cat) {
-                            BroadcastCategory.UPDATE -> MelCyan
-                            BroadcastCategory.SERVER -> AgentOrange
-                            BroadcastCategory.INFO -> MelViolet
+                        val rotDuration = when (cat) {
+                            BroadcastCategory.UPDATE -> 5600
+                            BroadcastCategory.SERVER -> 5200
+                            BroadcastCategory.INFO -> 6200
                         }
-                        FluidGlassPill(
+                        RotatingConicBorderPill(
+                            gradientColors = broadcastCategoryConicColors(cat),
                             selected = selected,
-                            accentTint = accent,
-                            shadowElevation = if (selected) 5.dp else 1.dp,
+                            borderWidth = if (selected) 2.dp else 1.3.dp,
+                            rotationDurationMs = rotDuration,
+                            compactVisual = true,
                             onClick = { category = cat },
                             modifier = Modifier
                                 .weight(1f)
@@ -574,11 +522,13 @@ fun OwnerBroadcastComposerDialog(
                             Text(
                                 text = cat.badgeLabel,
                                 fontFamily = PlusJakartaSansFontFamily,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = colors.textPrimary,
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp)
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 9.dp)
                             )
                         }
                     }

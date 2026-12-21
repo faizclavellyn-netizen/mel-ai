@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,18 +14,22 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.MelTheme
@@ -233,3 +243,120 @@ fun FluidGlassCircleButton(
         )
     }
 }
+
+fun broadcastCategoryConicColors(category: com.example.data.BroadcastCategory): List<Color> =
+    when (category) {
+        com.example.data.BroadcastCategory.UPDATE -> listOf(
+            Color(0xFF06B6D4),
+            Color(0xFF38BDF8),
+            Color(0xFF6366F1),
+            Color(0xFF14B8A6),
+            Color(0xFF06B6D4)
+        )
+        com.example.data.BroadcastCategory.SERVER -> listOf(
+            Color(0xFFF59E0B),
+            Color(0xFFF97316),
+            Color(0xFFEF4444),
+            Color(0xFFFDE047),
+            Color(0xFFF59E0B)
+        )
+        com.example.data.BroadcastCategory.INFO -> listOf(
+            Color(0xFF8B5CF6),
+            Color(0xFFC084FC),
+            Color(0xFFEC4899),
+            Color(0xFF818CF8),
+            Color(0xFF8B5CF6)
+        )
+    }
+
+/**
+ * Pill with a slow-rotating conic (sweep) gradient edge, used for DEV notification categories
+ * ("Pembaruan", "Status Server", "Info Owner") over a clean neutral inner surface.
+ */
+@Composable
+fun RotatingConicBorderPill(
+    gradientColors: List<Color>,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    borderWidth: Dp = 1.6.dp,
+    rotationDurationMs: Int = 5800,
+    compactVisual: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = MelTheme.colors.isDark
+    val infinite = rememberInfiniteTransition(label = "conicBorderPill")
+    val angle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = rotationDurationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "conicBorderAngle"
+    )
+    val innerFill = when {
+        isDark -> if (selected) Color(0xFF1D2029) else Color(0xFF12141A)
+        else -> if (selected) Color.White else Color(0xFFF8F9FC)
+    }
+    val sweepColors = remember(gradientColors) {
+        if (gradientColors.size >= 2) gradientColors else listOf(Color.Cyan, Color.Magenta, Color.Cyan)
+    }
+
+    val pillVisual: @Composable (Modifier) -> Unit = { innerMod ->
+        Box(
+            modifier = innerMod
+                .clip(CircleShape)
+                .drawBehind {
+                    val radius = maxOf(size.width, size.height) * 0.72f
+                    rotate(degrees = angle, pivot = center) {
+                        drawCircle(
+                            brush = Brush.sweepGradient(colors = sweepColors, center = center),
+                            radius = radius,
+                            center = center
+                        )
+                    }
+                }
+                .padding(borderWidth)
+                .clip(CircleShape)
+                .background(innerFill, CircleShape),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
+
+    if (onClick != null && compactVisual) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            pillVisual(
+                Modifier.indication(
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true)
+                )
+            )
+        }
+    } else if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        pillVisual(
+            modifier
+                .minimumInteractiveComponentSize()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true),
+                    onClick = onClick
+                )
+        )
+    } else {
+        pillVisual(modifier)
+    }
+}
+

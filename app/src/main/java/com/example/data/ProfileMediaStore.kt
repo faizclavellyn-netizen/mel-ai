@@ -4,11 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Base64
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -22,11 +26,16 @@ sealed interface BannerMedia {
 
 /**
  * Local persistent store for user-selected profile avatar & banner (photo or video)
- * saved inside app-internal storage via zero-permission PickVisualMedia URIs.
+ * saved inside app-internal storage via zero-permission PickVisualMedia URIs,
+ * plus compressed Base64 helpers so custom avatars and banners sync via Firestore.
  */
 object ProfileMediaStore {
 
     private const val MAX_VIDEO_BYTES = 45L * 1024L * 1024L
+    private const val MAX_AVATAR_B64_CHARS = 78_000
+    private const val MAX_BANNER_B64_CHARS = 195_000
+
+    private val decodedCache = LruCache<String, Bitmap>(28)
 
     private fun safeKey(uid: String): String =
         uid.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "default" }
@@ -50,6 +59,73 @@ object ProfileMediaStore {
         }
         val image = decodeFileSafe(bannerImageFile(context, uid))
         return if (image != null) BannerMedia.Image(image) else null
+    }
+
+    suspend fun encodeAvatarBase64(bitmap: Bitmap?): String = withContext(Dispatchers.IO) {
+        if (bitmap == null) return@withContext ""
+        encodeBitmapToBase64(bitmap, maxDim = 160, quality = 68, maxChars = MAX_AVATAR_B64_CHARS)
+            .ifEmpty {
+                encodeBitmapToBase64(bitmap, maxDim = 120, quality = 48, maxChars = MAX_AVATAR_B64_CHARS)
+            }
+    }
+
+    suspend fun encodeBannerBase64(media: BannerMedia?): String = withContext(Dispatchers.IO) {
+        if (media == null) return@withContext ""
+        val sourceBitmap = when (media) {
+            is BannerMedia.Image -> media.bitmap
+            is BannerMedia.Video -> extractVideoPosterFrame(media.file)
+        } ?: return@withContext ""
+
+        encodeBitmapToBase64(sourceBitmap, maxDim = 640, quality = 62, maxChars = MAX_BANNER_B64_CHARS)
+            .ifEmpty {
+                encodeBitmapToBase64(sourceBitmap, maxDim = 480, quality = 44, maxChars = MAX_BANNER_B64_CHARS)
+            }
+    }
+
+    fun decodeBase64Bitmap(data: String?): Bitmap? {
+        if (data.isNullOrBlank()) return null
+        val key = "${data.length}:${data.hashCode()}:${data.take(16)}"
+        decodedCache.get(key)?.let { return it }
+        return try {
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            decodedCache.put(key, bmp)
+            bmp
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractVideoPosterFrame(file: File): Bitmap? {
+        if (!file.exists() || file.length() == 0L) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.frameAtTime
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun encodeBitmapToBase64(
+        bitmap: Bitmap,
+        maxDim: Int,
+        quality: Int,
+        maxChars: Int
+    ): String = try {
+        val scaled = resizeIfNeeded(bitmap, maxDim)
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        if (encoded.length <= maxChars) encoded else ""
+    } catch (_: Exception) {
+        ""
     }
 
     suspend fun saveAvatar(context: Context, uid: String, uri: Uri): Bitmap? =

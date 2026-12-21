@@ -47,6 +47,8 @@ private data class MyActorInfo(
     val displayName: String = "Pengguna Mel",
     val username: String = "",
     val photoUrl: String? = null,
+    val avatarData: String = "",
+    val bannerData: String = "",
     val isDev: Boolean = false
 )
 
@@ -124,15 +126,21 @@ class MelChatSocialViewModel(
         username: String,
         bio: String,
         photoUrl: String?,
+        avatarData: String? = null,
+        bannerData: String? = null,
         isDev: Boolean
     ) {
+        val resolvedAvatar = avatarData ?: myActorInfo.avatarData
+        val resolvedBanner = bannerData ?: myActorInfo.bannerData
         myActorInfo = MyActorInfo(
             displayName = displayName.ifBlank { "Pengguna Mel" },
             username = username,
             photoUrl = photoUrl,
+            avatarData = resolvedAvatar,
+            bannerData = resolvedBanner,
             isDev = isDev
         )
-        val signature = "$displayName|$username|$bio|$photoUrl|$isDev"
+        val signature = "$displayName|$username|$bio|$photoUrl|${resolvedAvatar.hashCode()}:${resolvedAvatar.length}|${resolvedBanner.hashCode()}:${resolvedBanner.length}|$isDev"
         if (signature == lastSyncedSignature) return
         lastSyncedSignature = signature
         viewModelScope.launch {
@@ -142,6 +150,8 @@ class MelChatSocialViewModel(
                 username = username,
                 bio = bio,
                 photoUrl = photoUrl,
+                avatarData = avatarData,
+                bannerData = bannerData,
                 isDev = isDev
             ).onFailure { lastSyncedSignature = "" }
         }
@@ -172,6 +182,7 @@ class MelChatSocialViewModel(
                     actorName = myActorInfo.displayName,
                     actorUsername = myActorInfo.username,
                     actorPhotoUrl = myActorInfo.photoUrl,
+                    actorAvatarData = myActorInfo.avatarData,
                     actorIsDev = myActorInfo.isDev,
                     type = "profile_view",
                     message = "melihat profil Anda"
@@ -222,6 +233,7 @@ class MelChatSocialViewModel(
                         actorName = myActorInfo.displayName,
                         actorUsername = myActorInfo.username,
                         actorPhotoUrl = myActorInfo.photoUrl,
+                        actorAvatarData = myActorInfo.avatarData,
                         actorIsDev = myActorInfo.isDev,
                         type = "follow",
                         message = "mulai mengikuti Anda"
@@ -252,6 +264,7 @@ class MelChatSocialViewModel(
                         actorName = myActorInfo.displayName,
                         actorUsername = myActorInfo.username,
                         actorPhotoUrl = myActorInfo.photoUrl,
+                        actorAvatarData = myActorInfo.avatarData,
                         actorIsDev = myActorInfo.isDev,
                         type = "dm",
                         message = "mengirim pesan: \"$snippet\""
@@ -279,6 +292,7 @@ class MelChatSocialViewModel(
                         actorName = myActorInfo.displayName,
                         actorUsername = myActorInfo.username,
                         actorPhotoUrl = myActorInfo.photoUrl,
+                        actorAvatarData = myActorInfo.avatarData,
                         actorIsDev = myActorInfo.isDev,
                         type = "dm",
                         message = "membagikan keahlian @${skill.slug}"
@@ -317,6 +331,7 @@ class MelChatSocialViewModel(
                 authorName = myActorInfo.displayName,
                 authorUsername = myActorInfo.username,
                 authorPhotoUrl = myActorInfo.photoUrl,
+                authorAvatarData = myActorInfo.avatarData,
                 category = category,
                 title = title,
                 message = message
@@ -374,6 +389,7 @@ class MelChatSocialViewModel(
                 username = username,
                 bio = bio,
                 photoUrl = photoUrl,
+                avatarData = myActorInfo.avatarData,
                 isDev = isDev
             ).onSuccess {
                 showToast(if (noteText.isBlank()) "Catatan dihapus" else "Catatan diperbarui")

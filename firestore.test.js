@@ -382,3 +382,34 @@ test("Follows list is readable by signed-in users for public follower counts", a
   );
 });
 
+test("PublicProfiles and OwnerBroadcasts accept bounded custom avatarData and bannerData", async () => {
+  const dev = testEnv.authenticatedContext("dev_uid", { email: "hezelltech@gmail.com", email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+  const sampleB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+  await assertSucceeds(
+    dev.collection("publicProfiles").doc("dev_uid").set({
+      userId: "dev_uid",
+      displayName: "Owner Mel AI",
+      username: "mel",
+      bio: "Creator",
+      avatarData: sampleB64,
+      bannerData: sampleB64,
+      isDev: true,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    dev.collection("ownerBroadcasts").doc("b_custom").set({
+      authorUid: "dev_uid",
+      authorName: "Owner Mel AI",
+      authorUsername: "mel",
+      authorAvatarData: sampleB64,
+      category: "server",
+      title: "Status Server",
+      message: "Semua layanan normal.",
+      createdAt: now,
+    })
+  );
+});

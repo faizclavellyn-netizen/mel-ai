@@ -41,6 +41,8 @@ class MelChatRepository(
         username: String,
         bio: String,
         photoUrl: String?,
+        avatarData: String? = null,
+        bannerData: String? = null,
         isDev: Boolean
     ): Result<Unit> {
         val path = "publicProfiles/$userId"
@@ -51,6 +53,8 @@ class MelChatRepository(
             val safeUsername = normalizeUsername(username).take(32)
             val safeBio = bio.trim().take(200)
             val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val safeAvatarData = avatarData?.takeIf { it.length <= 80_000 }
+            val safeBannerData = bannerData?.takeIf { it.length <= 200_000 }
             val ref = publicProfilesCol().document(uid)
             val existingSnap = runCatching { ref.get().await() }.getOrNull()
             val hasJoinedAt = existingSnap?.getTimestamp("joinedAt") != null
@@ -60,6 +64,8 @@ class MelChatRepository(
                 put("username", safeUsername)
                 put("bio", safeBio)
                 if (safePhoto.isNotEmpty()) put("photoUrl", safePhoto)
+                if (safeAvatarData != null) put("avatarData", safeAvatarData)
+                if (safeBannerData != null) put("bannerData", safeBannerData)
                 if (!hasJoinedAt) put("joinedAt", FieldValue.serverTimestamp())
                 put("isDev", isDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
                 put("updatedAt", FieldValue.serverTimestamp())
@@ -81,6 +87,7 @@ class MelChatRepository(
         username: String,
         bio: String,
         photoUrl: String?,
+        avatarData: String? = null,
         isDev: Boolean
     ): Result<Unit> {
         val path = "publicProfiles/$userId"
@@ -92,12 +99,14 @@ class MelChatRepository(
             val safeBio = bio.trim().take(200)
             val safeNote = noteText.trim().take(80)
             val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val safeAvatarData = avatarData?.takeIf { it.length <= 80_000 }
             val payload = buildMap<String, Any> {
                 put("userId", uid)
                 put("displayName", safeName)
                 put("username", safeUsername)
                 put("bio", safeBio)
                 if (safePhoto.isNotEmpty()) put("photoUrl", safePhoto)
+                if (!safeAvatarData.isNullOrEmpty()) put("avatarData", safeAvatarData)
                 put("noteText", safeNote)
                 put("isDev", isDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
                 put("updatedAt", FieldValue.serverTimestamp())
@@ -475,6 +484,7 @@ class MelChatRepository(
         actorName: String,
         actorUsername: String,
         actorPhotoUrl: String?,
+        actorAvatarData: String? = null,
         actorIsDev: Boolean,
         type: String,
         message: String
@@ -486,12 +496,14 @@ class MelChatRepository(
             val uid = requireUserId()
             check(uid == actorUid)
             val safePhoto = actorPhotoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val safeAvatarData = actorAvatarData?.takeIf { it.isNotEmpty() && it.length <= 80_000 }.orEmpty()
             val payload = buildMap<String, Any> {
                 put("recipientUid", recipientUid)
                 put("actorUid", uid)
                 put("actorName", actorName.trim().ifBlank { "Pengguna Mel" }.take(120))
                 put("actorUsername", normalizeUsername(actorUsername).take(32))
                 if (safePhoto.isNotEmpty()) put("actorPhotoUrl", safePhoto)
+                if (safeAvatarData.isNotEmpty()) put("actorAvatarData", safeAvatarData)
                 put("actorIsDev", actorIsDev && isDevAccountEmail(auth.currentUser?.email, auth.currentUser?.isEmailVerified == true))
                 put("type", type)
                 put("message", message.trim().ifBlank { "berinteraksi dengan Anda" }.take(240))
@@ -547,6 +559,7 @@ class MelChatRepository(
         authorName: String,
         authorUsername: String,
         authorPhotoUrl: String?,
+        authorAvatarData: String? = null,
         category: BroadcastCategory,
         title: String,
         message: String
@@ -562,11 +575,13 @@ class MelChatRepository(
                 return Result.failure(IllegalArgumentException("Judul dan pesan pengumuman tidak boleh kosong."))
             }
             val safePhoto = authorPhotoUrl?.trim()?.takeIf { it.startsWith("https://") }?.take(500).orEmpty()
+            val safeAvatarData = authorAvatarData?.takeIf { it.isNotEmpty() && it.length <= 80_000 }.orEmpty()
             val payload = buildMap<String, Any> {
                 put("authorUid", uid)
                 put("authorName", authorName.trim().ifBlank { "Owner Mel AI" }.take(120))
                 put("authorUsername", normalizeUsername(authorUsername).ifBlank { "mel" }.take(32))
                 if (safePhoto.isNotEmpty()) put("authorPhotoUrl", safePhoto)
+                if (safeAvatarData.isNotEmpty()) put("authorAvatarData", safeAvatarData)
                 put("category", category.raw)
                 put("title", safeTitle)
                 put("message", safeMessage)

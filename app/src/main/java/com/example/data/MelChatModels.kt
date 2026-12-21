@@ -15,6 +15,8 @@ data class PublicProfileDoc(
     val username: String = "",
     val bio: String = "",
     val photoUrl: String = "",
+    val avatarData: String = "",
+    val bannerData: String = "",
     val noteText: String = "",
     val isDev: Boolean = false,
     val joinedAt: Timestamp? = null,
@@ -78,6 +80,7 @@ data class SocialNotificationDoc(
     val actorName: String = "Pengguna Mel",
     val actorUsername: String = "",
     val actorPhotoUrl: String = "",
+    val actorAvatarData: String = "",
     val actorIsDev: Boolean = false,
     val type: String = "follow",
     val message: String = "",
@@ -92,11 +95,28 @@ data class OwnerBroadcastDoc(
     val authorName: String = "Owner Mel AI",
     val authorUsername: String = "mel",
     val authorPhotoUrl: String = "",
+    val authorAvatarData: String = "",
     val category: String = "update",
     val title: String = "",
     val message: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+const val DEV_DISPLAY_FOLLOWERS = 3255
+const val DEV_DISPLAY_FOLLOWING = 5
+
+fun formatCountId(count: Int): String {
+    if (count < 1000) return count.toString()
+    val raw = count.toString()
+    val sb = StringBuilder()
+    var digitCount = 0
+    for (i in raw.lastIndex downTo 0) {
+        if (digitCount > 0 && digitCount % 3 == 0) sb.append('.')
+        sb.append(raw[i])
+        digitCount++
+    }
+    return sb.reverse().toString()
+}
 
 enum class BroadcastCategory(val raw: String, val badgeLabel: String) {
     UPDATE("update", "Pembaruan"),
@@ -124,6 +144,6 @@ enum class MelChatTab(val label: String) {
     INBOX("Pesan"),
     REQUESTS("Permintaan"),
     NOTIFICATIONS("Notifikasi"),
-    EXPLORE("Jelajahi"),
-    FRIENDS("Teman")
+    EXPLORE("Cari"),
+    FRIENDS("Kontak")
 }

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,12 +33,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.DEV_DISPLAY_FOLLOWERS
+import com.example.data.DEV_DISPLAY_FOLLOWING
+import com.example.data.ProfileMediaStore
 import com.example.data.PublicProfileDoc
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
@@ -68,6 +74,11 @@ fun PublicProfileSheet(
     val shownName = profile.displayName.ifBlank { "Pengguna Mel" }
     val shownHandle = profile.username.trim().removePrefix("@").ifBlank { "meluser" }
     var showMenu by remember { mutableStateOf(false) }
+    val customBannerBitmap = remember(profile.bannerData) {
+        ProfileMediaStore.decodeBase64Bitmap(profile.bannerData)
+    }
+    val displayFollowers = if (profile.isDev) DEV_DISPLAY_FOLLOWERS else followersCount
+    val displayFollowing = if (profile.isDev) DEV_DISPLAY_FOLLOWING else followingCount
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,29 +101,42 @@ fun PublicProfileSheet(
                     .verticalScroll(rememberScrollState())
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Built-in gradient banner matching the user's own profile UI
+                    // Custom synced banner photo (or built-in gradient fallback)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(210.dp)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = if (profile.isDev) {
-                                        listOf(
-                                            MelCyan.copy(alpha = if (colors.isDark) 0.42f else 0.55f),
-                                            MelViolet.copy(alpha = if (colors.isDark) 0.36f else 0.48f),
-                                            MelPink.copy(alpha = if (colors.isDark) 0.32f else 0.44f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            MelCyan.copy(alpha = if (colors.isDark) 0.28f else 0.38f),
-                                            MelViolet.copy(alpha = if (colors.isDark) 0.25f else 0.34f),
-                                            MelPink.copy(alpha = if (colors.isDark) 0.20f else 0.28f)
-                                        )
-                                    }
-                                )
-                            )
                     ) {
+                        if (customBannerBitmap != null) {
+                            Image(
+                                bitmap = customBannerBitmap.asImageBitmap(),
+                                contentDescription = "Banner profil $shownName",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = if (profile.isDev) {
+                                                listOf(
+                                                    MelCyan.copy(alpha = if (colors.isDark) 0.42f else 0.55f),
+                                                    MelViolet.copy(alpha = if (colors.isDark) 0.36f else 0.48f),
+                                                    MelPink.copy(alpha = if (colors.isDark) 0.32f else 0.44f)
+                                                )
+                                            } else {
+                                                listOf(
+                                                    MelCyan.copy(alpha = if (colors.isDark) 0.28f else 0.38f),
+                                                    MelViolet.copy(alpha = if (colors.isDark) 0.25f else 0.34f),
+                                                    MelPink.copy(alpha = if (colors.isDark) 0.20f else 0.28f)
+                                                )
+                                            }
+                                        )
+                                    )
+                            )
+                        }
                         // Smooth eased vertical fade into opaque sheet surface
                         Box(
                             modifier = Modifier
@@ -269,6 +293,7 @@ fun PublicProfileSheet(
                                 ringWidth = 3.dp,
                                 fontSize = 24.sp,
                                 photoUrl = profile.photoUrl,
+                                avatarData = profile.avatarData,
                                 contentDescription = "Foto profil $shownName"
                             )
                         }
@@ -280,12 +305,12 @@ fun PublicProfileSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ProfileStatPill(
-                                count = followersCount,
+                                count = displayFollowers,
                                 label = "Pengikut",
                                 modifier = Modifier.testTag("public_profile_followers_stat")
                             )
                             ProfileStatPill(
-                                count = followingCount,
+                                count = displayFollowing,
                                 label = "Mengikuti",
                                 modifier = Modifier.testTag("public_profile_following_stat")
                             )
