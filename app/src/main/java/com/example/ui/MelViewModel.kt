@@ -29,8 +29,10 @@ import com.example.data.applyMentionReplacement
 import com.example.data.buildAgentSkillsPrompt
 import com.example.data.defaultTerminalLogs
 import com.example.data.defaultUsernameFrom
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -1027,7 +1029,15 @@ class MelViewModel(
             val friendlyMessage = if (rawMessage.contains("app check", ignoreCase = true) ||
                 rawMessage.contains("attestation", ignoreCase = true)
             ) {
-                "Token Firebase App Check tidak valid. Coba tutup & buka ulang aplikasi. Jika memakai APK rilis GitHub, pastikan SHA-1/SHA-256 keystore rilis & reCAPTCHA Enterprise sudah terdaftar di Firebase Console."
+                val diag = try {
+                    val token = FirebaseAppCheck.getInstance().getAppCheckToken(true).await().token
+                    "Token klien berhasil dibuat (${token.length} kar), tetapi ditolak server."
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (tokenErr: Exception) {
+                    "Gagal ambil token klien: ${tokenErr.javaClass.simpleName}: ${tokenErr.localizedMessage ?: "unknown"}"
+                }
+                "$rawMessage\n[$diag]"
             } else {
                 rawMessage.ifBlank { "Gagal menghubungi layanan AI." }
             }
