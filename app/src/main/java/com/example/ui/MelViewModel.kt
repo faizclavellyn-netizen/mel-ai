@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AppCheckDiagnostics
 import com.example.data.AgentConnectorId
 import com.example.data.AgentConnectorPrefs
 import com.example.data.AgentSkillDoc
@@ -1029,13 +1030,20 @@ class MelViewModel(
             val friendlyMessage = if (rawMessage.contains("app check", ignoreCase = true) ||
                 rawMessage.contains("attestation", ignoreCase = true)
             ) {
-                val diag = try {
-                    val token = FirebaseAppCheck.getInstance().getAppCheckToken(true).await().token
-                    "Token klien berhasil dibuat (${token.length} kar), tetapi ditolak server."
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (tokenErr: Exception) {
-                    "Gagal ambil token klien: ${tokenErr.javaClass.simpleName}: ${tokenErr.localizedMessage ?: "unknown"}"
+                val diag = if (AppCheckDiagnostics.firstError == null && AppCheckDiagnostics.lastTokenLength == null) {
+                    try {
+                        val token = FirebaseAppCheck.getInstance().getAppCheckToken(false).await().token
+                        AppCheckDiagnostics.lastTokenLength = token.length
+                        "${AppCheckDiagnostics.summary()} (token ok, ditolak server)"
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (tokenErr: Exception) {
+                        val formatted = AppCheckDiagnostics.formatThrowable(tokenErr)
+                        AppCheckDiagnostics.firstError = formatted
+                        AppCheckDiagnostics.summary()
+                    }
+                } else {
+                    AppCheckDiagnostics.summary()
                 }
                 "$rawMessage\n[$diag]"
             } else {
