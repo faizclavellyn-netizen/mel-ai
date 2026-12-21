@@ -51,6 +51,13 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
 
+      - name: Print Keystore Fingerprints (SHA-1 & SHA-256)
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          echo "Salin SHA1 dan SHA256 di bawah ini ke Firebase Console > Project settings > Add fingerprint:"
+          keytool -list -v -keystore my-upload-key.jks -alias upload -storepass:env STORE_PASSWORD | grep -E "SHA1:|SHA256:" || true
+
       - name: Verify google-services.json
         run: |
           if [ ! -f "app/google-services.json" ] && [ -f "google-services.json" ]; then
