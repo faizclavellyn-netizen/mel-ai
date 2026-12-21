@@ -340,6 +340,7 @@ fun ComposerDock(
                             shape = RoundedCornerShape(28.dp),
                             selected = inputFocused,
                             accentTint = if (isAgent) AgentOrange else if (inputFocused) MelCyan else null,
+                            frostedOverlay = true,
                             shadowElevation = if (colors.isDark) 8.dp else 10.dp,
                             cornerRadiusDp = 28.dp
                         )
@@ -522,6 +523,7 @@ fun ComposerDock(
                                     FluidGlassPill(
                                         selected = modelMenuOpen,
                                         accentTint = if (isAgent) AgentOrange else MelCyan,
+                                        compactVisual = true,
                                         shadowElevation = 3.dp,
                                         onClick = { modelMenuOpen = true },
                                         modifier = Modifier.testTag("model_picker_button")

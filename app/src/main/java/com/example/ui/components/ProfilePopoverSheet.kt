@@ -281,6 +281,7 @@ fun ProfileSheet(
                             FluidGlassPill(
                                 onClick = onPickBanner,
                                 overDarkMedia = true,
+                                compactVisual = true,
                                 modifier = Modifier.testTag("profile_change_banner_button")
                             ) {
                                 Row(

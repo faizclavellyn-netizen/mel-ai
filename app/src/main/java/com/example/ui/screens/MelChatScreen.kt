@@ -710,6 +710,7 @@ fun MelChatScreen(
                             FluidGlassPill(
                                 selected = true,
                                 accentTint = MelCyan,
+                                frostedOverlay = true,
                                 shadowElevation = 8.dp
                             ) {
                                 Text(

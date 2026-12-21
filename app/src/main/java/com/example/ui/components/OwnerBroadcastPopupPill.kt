@@ -88,6 +88,7 @@ fun OwnerBroadcastPopupPill(
                             shape = RoundedCornerShape(if (expanded) 26.dp else 999.dp),
                             selected = true,
                             accentTint = accent,
+                            frostedOverlay = true,
                             shadowElevation = 10.dp,
                             cornerRadiusDp = if (expanded) 26.dp else 999.dp
                         )
@@ -186,6 +187,7 @@ fun OwnerBroadcastPopupPill(
                                 FluidGlassPill(
                                     selected = true,
                                     accentTint = accent,
+                                    compactVisual = true,
                                     shadowElevation = 3.dp,
                                     onClick = onOpenNotifications,
                                     modifier = Modifier.testTag("owner_broadcast_open_melchat_button")

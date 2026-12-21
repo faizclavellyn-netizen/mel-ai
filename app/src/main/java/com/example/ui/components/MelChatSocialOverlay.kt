@@ -236,6 +236,7 @@ fun MelChatSocialOverlay(
             FluidGlassPill(
                 selected = true,
                 accentTint = MelCyan,
+                frostedOverlay = true,
                 shadowElevation = 8.dp
             ) {
                 Text(
@@ -397,6 +398,7 @@ private fun MelChatHubContent(
             }
 
             FluidGlassPill(
+                compactVisual = true,
                 shadowElevation = 4.dp,
                 onClick = onOpenNoteDialog,
                 modifier = Modifier.testTag("melchat_note_button")
@@ -519,6 +521,7 @@ private fun MelChatHubContent(
                 FluidGlassPill(
                     selected = selected,
                     accentTint = if (selected) MelCyan else null,
+                    compactVisual = true,
                     shadowElevation = if (selected) 7.dp else 2.dp,
                     onClick = { onSelectTab(tab) },
                     modifier = Modifier.testTag("melchat_tab_${tab.name.lowercase()}")
@@ -905,6 +908,7 @@ private fun UserDirectoryCard(
         FluidGlassPill(
             selected = !isFollowing,
             accentTint = if (!isFollowing) MelCyan else null,
+            compactVisual = true,
             shadowElevation = if (!isFollowing) 5.dp else 2.dp,
             onClick = onToggleFollow,
             modifier = Modifier.testTag("directory_follow_${profile.userId.ifBlank { profile.id }}")
