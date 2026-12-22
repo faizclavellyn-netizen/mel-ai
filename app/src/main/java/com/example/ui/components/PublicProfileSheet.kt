@@ -41,11 +41,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import com.example.data.DEV_DISPLAY_FOLLOWERS_TEXT
 import com.example.data.DEV_DISPLAY_FOLLOWING_TEXT
 import com.example.data.ProfileMediaStore
 import com.example.data.PublicProfileDoc
 import com.example.data.formatCountId
+import com.example.data.formatPresenceLabel
+import com.example.data.isProfileEffectivelyOnline
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -266,12 +270,36 @@ fun PublicProfileSheet(
                                 }
                                 Text(
                                     text = "@$shownHandle",
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
                                     color = colors.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val isOnline = isProfileEffectivelyOnline(profile)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (isOnline) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22C55E))
+                                        )
+                                    }
+                                    Text(
+                                        text = formatPresenceLabel(profile),
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        color = if (isOnline) Color(0xFF22C55E) else colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 if (profile.bio.isNotBlank()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(

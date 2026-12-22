@@ -412,7 +412,7 @@ private fun CodeBlockCard(
                 Text(
                     text = code,
                     style = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         fontSize = 12.5.sp,
                         lineHeight = 19.sp,
                         color = colors.textPrimary

@@ -96,6 +96,146 @@ object ProfileMediaStore {
         }
     }
 
+    data class PreparedDmMedia(
+        val messageType: String,
+        val mediaData: String,
+        val mediaThumbData: String = "",
+        val mediaDurationMs: Long = 0L,
+        val mediaMime: String = ""
+    )
+
+    private const val MAX_DM_IMAGE_B64_CHARS = 260_000
+    private const val MAX_DM_VIDEO_BYTES = 520 * 1024 // ~693 KB Base64, safely inside Firestore 1 MiB limit
+    private const val MAX_DM_THUMB_B64_CHARS = 85_000
+
+    suspend fun prepareDmMedia(context: Context, uri: Uri): Result<PreparedDmMedia> =
+        withContext(Dispatchers.IO) {
+            val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+            if (mime.startsWith("video/")) {
+                prepareDmVideo(context, uri, mime)
+            } else {
+                prepareDmImage(context, uri, mime.ifBlank { "image/jpeg" })
+            }
+        }
+
+    private fun prepareDmImage(context: Context, uri: Uri, mime: String): Result<PreparedDmMedia> {
+        return try {
+            val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val maxSide = maxOf(info.size.width, info.size.height)
+                    if (maxSide > 760) {
+                        val scale = 760f / maxSide.toFloat()
+                        decoder.setTargetSize(
+                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                            (info.size.height * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val bmp = MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                resizeIfNeeded(bmp, 760)
+            }
+            val encoded = encodeBitmapToBase64(raw, maxDim = 760, quality = 66, maxChars = MAX_DM_IMAGE_B64_CHARS)
+                .ifEmpty { encodeBitmapToBase64(raw, maxDim = 600, quality = 50, maxChars = MAX_DM_IMAGE_B64_CHARS) }
+                .ifEmpty { encodeBitmapToBase64(raw, maxDim = 480, quality = 38, maxChars = MAX_DM_IMAGE_B64_CHARS) }
+            if (encoded.isEmpty()) {
+                Result.failure(IllegalStateException("Ukuran foto terlalu besar setelah kompresi."))
+            } else {
+                Result.success(
+                    PreparedDmMedia(
+                        messageType = "image",
+                        mediaData = encoded,
+                        mediaMime = mime
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "Gagal memproses foto."))
+        }
+    }
+
+    private fun prepareDmVideo(context: Context, uri: Uri, mime: String): Result<PreparedDmMedia> {
+        val tempFile = File(context.cacheDir, "melchat_upload_${System.currentTimeMillis()}.mp4")
+        return try {
+            val out = ByteArrayOutputStream()
+            val bytesRead = context.contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val r = input.read(buf)
+                    if (r <= 0) break
+                    total += r
+                    if (total > MAX_DM_VIDEO_BYTES) {
+                        throw IllegalStateException("Ukuran video maksimal 500 KB untuk pengiriman langsung. Pilih klip yang lebih singkat atau kirim sebagai foto.")
+                    }
+                    out.write(buf, 0, r)
+                }
+                total
+            } ?: throw IllegalStateException("Tidak dapat membaca file video.")
+
+            if (bytesRead <= 0) throw IllegalStateException("File video kosong.")
+            val videoBytes = out.toByteArray()
+            FileOutputStream(tempFile).use { fos ->
+                fos.write(videoBytes)
+                fos.flush()
+            }
+
+            val retriever = MediaMetadataRetriever()
+            val (thumbB64, durationMs) = try {
+                retriever.setDataSource(tempFile.absolutePath)
+                val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                val thumb = if (frame != null) {
+                    encodeBitmapToBase64(frame, maxDim = 480, quality = 60, maxChars = MAX_DM_THUMB_B64_CHARS)
+                        .ifEmpty { encodeBitmapToBase64(frame, maxDim = 320, quality = 44, maxChars = MAX_DM_THUMB_B64_CHARS) }
+                } else ""
+                thumb to dur
+            } catch (_: Exception) {
+                "" to 0L
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+
+            val b64 = Base64.encodeToString(videoBytes, Base64.NO_WRAP)
+            Result.success(
+                PreparedDmMedia(
+                    messageType = "video",
+                    mediaData = b64,
+                    mediaThumbData = thumbB64,
+                    mediaDurationMs = durationMs,
+                    mediaMime = mime
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "Gagal memproses video."))
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    suspend fun writeBase64VideoToCache(context: Context, cacheKey: String, mediaData: String): File? =
+        withContext(Dispatchers.IO) {
+            if (mediaData.isBlank()) return@withContext null
+            try {
+                val dest = File(context.cacheDir, "melchat_vid_${safeKey(cacheKey)}.mp4")
+                if (!dest.exists() || dest.length() == 0L) {
+                    val bytes = Base64.decode(mediaData, Base64.DEFAULT)
+                    FileOutputStream(dest).use { fos ->
+                        fos.write(bytes)
+                        fos.flush()
+                    }
+                }
+                dest
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     private fun extractVideoPosterFrame(file: File): Bitmap? {
         if (!file.exists() || file.length() == 0L) return null
         val retriever = MediaMetadataRetriever()

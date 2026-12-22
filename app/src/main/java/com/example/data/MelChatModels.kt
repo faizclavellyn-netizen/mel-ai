@@ -22,6 +22,10 @@ data class PublicProfileDoc(
     @get:PropertyName("isDev")
     @PropertyName("isDev")
     val isDev: Boolean = false,
+    @get:PropertyName("isOnline")
+    @PropertyName("isOnline")
+    val isOnline: Boolean = false,
+    val lastSeenAt: Timestamp? = null,
     val joinedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -43,11 +47,26 @@ data class DmThreadDoc(
     val lastSenderId: String = "",
     val lastMessageText: String = "",
     val lastMessageType: String = "text",
+    val readSeqA: Long = 0L,
+    val readSeqB: Long = 0L,
+    val typingAtA: Long = 0L,
+    val typingAtB: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun peerIdFor(myUid: String): String =
         participantIds.firstOrNull { it != myUid }.orEmpty()
+
+    fun isSlotA(uid: String): Boolean =
+        participantIds.isNotEmpty() && participantIds[0] == uid
+
+    fun peerReadSeqFor(myUid: String): Long =
+        if (participantIds.size < 2) 0L
+        else if (participantIds[0] == myUid) readSeqB else readSeqA
+
+    fun peerTypingAtFor(myUid: String): Long =
+        if (participantIds.size < 2) 0L
+        else if (participantIds[0] == myUid) typingAtB else typingAtA
 }
 
 @Keep
@@ -62,6 +81,10 @@ data class DmMessageDoc(
     val skillTitle: String = "",
     val skillDescription: String = "",
     val skillInstructions: String = "",
+    val mediaData: String = "",
+    val mediaThumbData: String = "",
+    val mediaDurationMs: Long = 0L,
+    val mediaMime: String = "",
     val seq: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
@@ -151,4 +174,39 @@ enum class MelChatTab(val label: String) {
     NOTIFICATIONS("Notifikasi"),
     EXPLORE("Cari"),
     FRIENDS("Kontak")
+}
+
+const val PRESENCE_ONLINE_WINDOW_MS = 75_000L
+const val TYPING_ACTIVE_WINDOW_MS = 6_500L
+
+fun isProfileEffectivelyOnline(profile: PublicProfileDoc?, nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (profile == null || !profile.isOnline) return false
+    val lastMs = profile.lastSeenAt?.toDate()?.time ?: return false
+    return (nowMs - lastMs) in -15_000L..PRESENCE_ONLINE_WINDOW_MS
+}
+
+fun formatPresenceLabel(profile: PublicProfileDoc?, nowMs: Long = System.currentTimeMillis()): String {
+    if (isProfileEffectivelyOnline(profile, nowMs)) return "Online"
+    val lastDate = profile?.lastSeenAt?.toDate() ?: return "Offline"
+    val locale = java.util.Locale.forLanguageTag("id-ID")
+    val timeFmt = java.text.SimpleDateFormat("HH:mm", locale)
+    val dayCalNow = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+    val dayCalLast = java.util.Calendar.getInstance().apply { time = lastDate }
+    val sameYear = dayCalNow.get(java.util.Calendar.YEAR) == dayCalLast.get(java.util.Calendar.YEAR)
+    val dayDiff = dayCalNow.get(java.util.Calendar.DAY_OF_YEAR) - dayCalLast.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "Terakhir dilihat jam ${timeFmt.format(lastDate)}"
+        sameYear && dayDiff == 1 -> "Terakhir dilihat kemarin ${timeFmt.format(lastDate)}"
+        else -> {
+            val dateFmt = java.text.SimpleDateFormat("d MMM HH:mm", locale)
+            "Terakhir dilihat ${dateFmt.format(lastDate)}"
+        }
+    }
+}
+
+fun formatDurationMmSs(durationMs: Long): String {
+    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "$mins:${secs.toString().padStart(2, '0')}"
 }

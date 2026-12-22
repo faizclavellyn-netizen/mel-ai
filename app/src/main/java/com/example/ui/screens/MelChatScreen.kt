@@ -113,11 +113,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.core.ChatNotificationHelper
 import com.example.core.OwnerNotificationHelper
 import com.example.core.signOutUser
 import com.example.data.AgentConnectorId
@@ -169,7 +173,9 @@ import java.util.UUID
 
 @Composable
 fun MelChatScreen(
-    viewModel: MelViewModel
+    viewModel: MelViewModel,
+    pendingOpenPeerUid: String? = null,
+    onConsumePendingOpenPeer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -222,6 +228,7 @@ fun MelChatScreen(
 
     LaunchedEffect(context) {
         OwnerNotificationHelper.ensureChannel(context)
+        ChatNotificationHelper.ensureChannel(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             OwnerNotificationHelper.shouldPromptNotificationPermission(context)
         ) {
@@ -230,13 +237,92 @@ fun MelChatScreen(
         }
     }
 
-    // Kirim notifikasi panel Android HANYA untuk broadcast resmi owner/DEV (update, server, info).
+    // Kirim notifikasi panel Android untuk broadcast resmi owner/DEV (update, server, info).
     LaunchedEffect(ownerBroadcasts.firstOrNull()?.id) {
         val latest = ownerBroadcasts.firstOrNull() ?: return@LaunchedEffect
         OwnerNotificationHelper.postOwnerBroadcastIfNew(context, latest)
     }
 
     val publicProfiles by socialViewModel.publicProfiles.collectAsStateWithLifecycle()
+    val dmThreads by socialViewModel.dmThreads.collectAsStateWithLifecycle()
+    val activeMessages by socialViewModel.activeMessages.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppForeground by remember { mutableStateOf(true) }
+    var seededChatNotifs by remember(viewModel.currentUserId) { mutableStateOf(false) }
+
+    // Real-time online / last-seen presence synced with Android foreground lifecycle
+    DisposableEffect(lifecycleOwner, socialViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isAppForeground = true
+                    socialViewModel.setAppInForeground(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppForeground = false
+                    socialViewModel.setAppInForeground(false)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isAppForeground, socialViewModel) {
+        if (!isAppForeground) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(25_000L)
+            socialViewModel.heartbeatPresence()
+        }
+    }
+
+    // Open straight into DM thread when tapping a MelChat system notification
+    LaunchedEffect(pendingOpenPeerUid) {
+        if (!pendingOpenPeerUid.isNullOrBlank()) {
+            showMelChatOverlay = true
+            socialViewModel.openChatWith(pendingOpenPeerUid)
+            onConsumePendingOpenPeer()
+        }
+    }
+
+    // Post rich Android system notifications for incoming MelChat DMs with circular avatar & direct reply
+    LaunchedEffect(dmThreads, publicProfiles, showMelChatOverlay, socialUiState.activePeerUid, isAppForeground) {
+        if (dmThreads.isEmpty()) return@LaunchedEffect
+        if (!seededChatNotifs) {
+            ChatNotificationHelper.seedExistingThreadsIfNeeded(context, viewModel.currentUserId, dmThreads)
+            seededChatNotifs = true
+        }
+        val profilesMap = publicProfiles.associateBy { it.userId.ifBlank { it.id } }
+        dmThreads.forEach { thread ->
+            if (thread.lastSenderId.isNotBlank() && thread.lastSenderId != viewModel.currentUserId) {
+                val peerUid = thread.peerIdFor(viewModel.currentUserId)
+                val viewingThisNow = isAppForeground && showMelChatOverlay && socialUiState.activePeerUid == peerUid
+                ChatNotificationHelper.postIncomingMessageIfNew(
+                    context = context,
+                    myUid = viewModel.currentUserId,
+                    thread = thread,
+                    peerProfile = profilesMap[peerUid],
+                    isViewingThisPeerInForeground = viewingThisNow
+                )
+            }
+        }
+    }
+
+    // Mark active DM read (triggers MelAI glowing double checks on sender's side) & clear notification
+    LaunchedEffect(activeMessages.lastOrNull()?.seq, showMelChatOverlay, socialUiState.activePeerUid, isAppForeground) {
+        if (isAppForeground && showMelChatOverlay && !socialUiState.activePeerUid.isNullOrBlank()) {
+            val peerUid = socialUiState.activePeerUid ?: return@LaunchedEffect
+            val threadId = com.example.data.dmThreadIdFor(viewModel.currentUserId, peerUid)
+            ChatNotificationHelper.cancelChatNotification(context, threadId)
+            val latestSeq = activeMessages.maxOfOrNull { it.seq } ?: 0L
+            if (latestSeq > 0L) {
+                socialViewModel.markActiveThreadReadIfNeeded(latestSeq)
+            }
+        }
+    }
 
     // Locally persisted custom profile avatar & banner (image or video, zero-permission Photo Picker)
     var avatarBitmap by remember(viewModel.currentUserId) {

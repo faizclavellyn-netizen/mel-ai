@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AgentSkillDoc
@@ -10,15 +12,19 @@ import com.example.data.FollowDoc
 import com.example.data.MelChatRepository
 import com.example.data.MelChatTab
 import com.example.data.OwnerBroadcastDoc
+import com.example.data.ProfileMediaStore
 import com.example.data.PublicProfileDoc
 import com.example.data.SocialNotificationDoc
+import com.example.data.dmParticipantsFor
 import com.example.data.dmThreadIdFor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -32,6 +38,7 @@ data class MelChatSocialUiState(
     val activePeerUid: String? = null,
     val draftMessage: String = "",
     val isSending: Boolean = false,
+    val isSendingMedia: Boolean = false,
     val showNoteDialog: Boolean = false,
     val showShareSkillDialog: Boolean = false,
     val showBroadcastComposerDialog: Boolean = false,
@@ -66,6 +73,12 @@ class MelChatSocialViewModel(
     private val recordedProfileViewUids = mutableSetOf<String>()
     private var lastSyncedSignature = ""
     private var myActorInfo = MyActorInfo()
+    private var hasSyncedProfileOnce = false
+    private var isAppInForeground = true
+    private var lastTypingSentAtMs = 0L
+    private var lastMarkedReadSeq = 0L
+    private var lastMarkedReadThreadId = ""
+    private var typingStopJob: Job? = null
 
     val publicProfiles: StateFlow<List<PublicProfileDoc>> = repository.observePublicProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -121,6 +134,10 @@ class MelChatSocialViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val activeThread: StateFlow<DmThreadDoc?> = combine(dmThreads, _activeThreadId) { list, id ->
+        if (id.isNullOrBlank()) null else list.firstOrNull { it.id == id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
     fun syncMyProfile(
         displayName: String,
         username: String,
@@ -153,7 +170,31 @@ class MelChatSocialViewModel(
                 avatarData = avatarData,
                 bannerData = bannerData,
                 isDev = isDev
-            ).onFailure { lastSyncedSignature = "" }
+            ).onSuccess {
+                hasSyncedProfileOnce = true
+                if (isAppInForeground) {
+                    repository.updateMyPresence(currentUserId, isOnline = true)
+                }
+            }.onFailure { lastSyncedSignature = "" }
+        }
+    }
+
+    fun setAppInForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+        if (!inForeground) {
+            clearTypingNow()
+        }
+        if (hasSyncedProfileOnce) {
+            viewModelScope.launch {
+                repository.updateMyPresence(currentUserId, isOnline = inForeground)
+            }
+        }
+    }
+
+    fun heartbeatPresence() {
+        if (!isAppInForeground || !hasSyncedProfileOnce) return
+        viewModelScope.launch {
+            repository.updateMyPresence(currentUserId, isOnline = true)
         }
     }
 
@@ -167,6 +208,59 @@ class MelChatSocialViewModel(
 
     fun onDraftChange(text: String) {
         _uiState.update { it.copy(draftMessage = text) }
+        val peerUid = _uiState.value.activePeerUid ?: return
+        val threadId = _activeThreadId.value ?: return
+        if (activeThread.value == null || peerUid in blockedIds.value) return
+        val participants = dmParticipantsFor(currentUserId, peerUid)
+
+        if (text.isBlank()) {
+            clearTypingNow()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastTypingSentAtMs >= 2_500L) {
+            lastTypingSentAtMs = now
+            viewModelScope.launch {
+                repository.updateTypingStatus(threadId, currentUserId, participants, isTyping = true)
+            }
+        }
+        typingStopJob?.cancel()
+        typingStopJob = viewModelScope.launch {
+            delay(4_500L)
+            lastTypingSentAtMs = 0L
+            repository.updateTypingStatus(threadId, currentUserId, participants, isTyping = false)
+        }
+    }
+
+    private fun clearTypingNow() {
+        typingStopJob?.cancel()
+        typingStopJob = null
+        val peerUid = _uiState.value.activePeerUid ?: return
+        val threadId = _activeThreadId.value ?: return
+        if (activeThread.value == null) return
+        if (lastTypingSentAtMs == 0L) return
+        lastTypingSentAtMs = 0L
+        val participants = dmParticipantsFor(currentUserId, peerUid)
+        viewModelScope.launch {
+            repository.updateTypingStatus(threadId, currentUserId, participants, isTyping = false)
+        }
+    }
+
+    fun markActiveThreadReadIfNeeded(latestSeq: Long) {
+        if (!isAppInForeground || latestSeq <= 0L) return
+        val threadId = _activeThreadId.value ?: return
+        val peerUid = _uiState.value.activePeerUid ?: return
+        val thread = activeThread.value ?: return
+        val myStoredReadSeq = if (thread.isSlotA(currentUserId)) thread.readSeqA else thread.readSeqB
+        if (myStoredReadSeq >= latestSeq) return
+        if (lastMarkedReadThreadId == threadId && lastMarkedReadSeq >= latestSeq) return
+        lastMarkedReadThreadId = threadId
+        lastMarkedReadSeq = latestSeq
+        val participants = dmParticipantsFor(currentUserId, peerUid)
+        viewModelScope.launch {
+            repository.markThreadRead(threadId, currentUserId, participants, latestSeq)
+        }
     }
 
     fun openProfile(profile: PublicProfileDoc) {
@@ -198,9 +292,12 @@ class MelChatSocialViewModel(
 
     fun openChatWith(peerUid: String) {
         if (peerUid.isBlank() || peerUid == currentUserId) return
+        clearTypingNow()
         val threadId = dmThreadIdFor(currentUserId, peerUid)
         _activeThreadId.value = threadId
         _inspectingUid.value = null
+        lastMarkedReadThreadId = ""
+        lastMarkedReadSeq = 0L
         _uiState.update {
             it.copy(
                 activePeerUid = peerUid,
@@ -211,7 +308,10 @@ class MelChatSocialViewModel(
     }
 
     fun closeActiveChat() {
+        clearTypingNow()
         _activeThreadId.value = null
+        lastMarkedReadThreadId = ""
+        lastMarkedReadSeq = 0L
         _uiState.update { it.copy(activePeerUid = null, draftMessage = "", showShareSkillDialog = false) }
     }
 
@@ -253,6 +353,9 @@ class MelChatSocialViewModel(
         }
         val text = _uiState.value.draftMessage.trim()
         if (text.isEmpty() || _uiState.value.isSending) return
+        typingStopJob?.cancel()
+        typingStopJob = null
+        lastTypingSentAtMs = 0L
         _uiState.update { it.copy(draftMessage = "", isSending = true) }
         viewModelScope.launch {
             repository.sendDmText(currentUserId, peerUid, text)
@@ -275,6 +378,43 @@ class MelChatSocialViewModel(
                     showToast(err.message ?: "Gagal mengirim pesan")
                 }
             _uiState.update { it.copy(isSending = false) }
+        }
+    }
+
+    fun sendMediaMessage(context: Context, uri: Uri, caption: String = "") {
+        val peerUid = _uiState.value.activePeerUid ?: return
+        if (peerUid in blockedIds.value) {
+            showToast("Buka blokir pengguna terlebih dahulu untuk mengirim media")
+            return
+        }
+        if (_uiState.value.isSendingMedia) return
+        _uiState.update { it.copy(isSendingMedia = true) }
+        viewModelScope.launch {
+            val prepared = ProfileMediaStore.prepareDmMedia(context, uri)
+            prepared.onSuccess { media ->
+                repository.sendDmMedia(currentUserId, peerUid, media, caption)
+                    .onSuccess {
+                        val isVideo = media.messageType == "video"
+                        showToast(if (isVideo) "Video terkirim" else "Foto terkirim")
+                        repository.sendSocialNotification(
+                            recipientUid = peerUid,
+                            actorUid = currentUserId,
+                            actorName = myActorInfo.displayName,
+                            actorUsername = myActorInfo.username,
+                            actorPhotoUrl = myActorInfo.photoUrl,
+                            actorAvatarData = myActorInfo.avatarData,
+                            actorIsDev = myActorInfo.isDev,
+                            type = "dm",
+                            message = if (isVideo) "mengirim video" else "mengirim foto"
+                        )
+                    }
+                    .onFailure { err ->
+                        showToast(err.message ?: "Gagal mengirim media")
+                    }
+            }.onFailure { err ->
+                showToast(err.message ?: "Gagal memproses foto/video")
+            }
+            _uiState.update { it.copy(isSendingMedia = false) }
         }
     }
 

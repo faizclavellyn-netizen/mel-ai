@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,7 @@ import com.example.data.DmThreadDoc
 import com.example.data.MelChatTab
 import com.example.data.PublicProfileDoc
 import com.example.data.formatCountId
+import com.example.data.isProfileEffectivelyOnline
 import com.example.ui.MelChatSocialViewModel
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -96,12 +98,14 @@ fun MelChatSocialOverlay(
     val followerIds by socialViewModel.followerIds.collectAsStateWithLifecycle()
     val blockedIds by socialViewModel.blockedIds.collectAsStateWithLifecycle()
     val dmThreads by socialViewModel.dmThreads.collectAsStateWithLifecycle()
+    val activeThread by socialViewModel.activeThread.collectAsStateWithLifecycle()
     val activeMessages by socialViewModel.activeMessages.collectAsStateWithLifecycle()
     val notifications by socialViewModel.notifications.collectAsStateWithLifecycle()
     val ownerBroadcasts by socialViewModel.ownerBroadcasts.collectAsStateWithLifecycle()
     val inspectingFollowersCount by socialViewModel.inspectingFollowersCount.collectAsStateWithLifecycle()
     val inspectingFollowingCount by socialViewModel.inspectingFollowingCount.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val colors = MelTheme.colors
     val myUid = socialViewModel.currentUserId
 
@@ -193,13 +197,16 @@ fun MelChatSocialOverlay(
                 MelChatDmView(
                     myUid = myUid,
                     peerProfile = peerProfile,
+                    activeThread = activeThread,
                     isFollowingPeer = peerUid in followingIds,
                     isPeerBlocked = peerUid in blockedIds,
                     messages = activeMessages,
                     installedSkillSlugs = installedSkillSlugs,
                     draftMessage = uiState.draftMessage,
+                    isSendingMedia = uiState.isSendingMedia,
                     onDraftChange = socialViewModel::onDraftChange,
                     onSendMessage = socialViewModel::sendMessage,
+                    onSendMedia = { uri, caption -> socialViewModel.sendMediaMessage(context, uri, caption) },
                     onOpenShareSkill = socialViewModel::openShareSkillDialog,
                     onInstallSharedSkill = onInstallSharedSkill,
                     onToggleFollow = { socialViewModel.toggleFollow(peerUid) },
@@ -823,16 +830,35 @@ private fun ThreadRowCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ProfileAvatarRing(
-            displayName = name,
-            avatarBitmap = null,
-            photoUrl = peer?.photoUrl,
-            avatarData = peer?.avatarData,
-            isDev = peer?.isDev == true,
-            size = 46.dp,
-            ringWidth = 2.dp,
-            fontSize = 14.sp
-        )
+        Box(modifier = Modifier.size(48.dp)) {
+            ProfileAvatarRing(
+                displayName = name,
+                avatarBitmap = null,
+                photoUrl = peer?.photoUrl,
+                avatarData = peer?.avatarData,
+                isDev = peer?.isDev == true,
+                size = 46.dp,
+                ringWidth = 2.dp,
+                fontSize = 14.sp
+            )
+            if (isProfileEffectivelyOnline(peer)) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(colors.bgPage)
+                        .padding(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color(0xFF22C55E))
+                    )
+                }
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -908,16 +934,35 @@ private fun UserDirectoryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ProfileAvatarRing(
-            displayName = profile.displayName,
-            avatarBitmap = null,
-            photoUrl = profile.photoUrl,
-            avatarData = profile.avatarData,
-            isDev = profile.isDev,
-            size = 46.dp,
-            ringWidth = 2.dp,
-            fontSize = 14.sp
-        )
+        Box(modifier = Modifier.size(48.dp)) {
+            ProfileAvatarRing(
+                displayName = profile.displayName,
+                avatarBitmap = null,
+                photoUrl = profile.photoUrl,
+                avatarData = profile.avatarData,
+                isDev = profile.isDev,
+                size = 46.dp,
+                ringWidth = 2.dp,
+                fontSize = 14.sp
+            )
+            if (isProfileEffectivelyOnline(profile)) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(colors.bgPage)
+                        .padding(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color(0xFF22C55E))
+                    )
+                }
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

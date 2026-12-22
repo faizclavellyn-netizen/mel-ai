@@ -358,6 +358,8 @@ service cloud.firestore {
              (!('avatarData' in data) || (data.avatarData is string && data.avatarData.size() <= 80000)) &&
              (!('bannerData' in data) || (data.bannerData is string && data.bannerData.size() <= 200000)) &&
              (!('noteText' in data) || (data.noteText is string && data.noteText.size() <= 80)) &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
+             (!('lastSeenAt' in data) || (data.lastSeenAt is timestamp && data.lastSeenAt <= request.time)) &&
              (!('joinedAt' in data) || (data.joinedAt is timestamp && data.joinedAt <= request.time)) &&
              data.isDev is bool &&
              (data.isDev == false || isDevAuth()) &&
@@ -372,13 +374,13 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'username', 'bio', 'isDev', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'isOnline', 'lastSeenAt', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
                        isValidId(userId) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'joinedAt', 'isDev', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'photoUrl', 'avatarData', 'bannerData', 'noteText', 'isOnline', 'lastSeenAt', 'joinedAt', 'isDev', 'updatedAt']) &&
                        incoming().userId == existing().userId &&
                        incoming().updatedAt <= request.time &&
                        isValidPublicProfile(incoming(), userId);
@@ -421,10 +423,13 @@ service cloud.firestore {
     function isValidDmThread(data) {
       return isValidParticipantPair(data.participantIds) &&
              data.lastSenderId is string &&
-             data.lastSenderId == request.auth.uid &&
              data.lastMessageText is string &&
              data.lastMessageText.size() <= 240 &&
-             data.lastMessageType in ['text', 'skill'] &&
+             data.lastMessageType in ['text', 'skill', 'image', 'video'] &&
+             (!('readSeqA' in data) || (data.readSeqA is int && data.readSeqA >= 0)) &&
+             (!('readSeqB' in data) || (data.readSeqB is int && data.readSeqB >= 0)) &&
+             (!('typingAtA' in data) || (data.typingAtA is int && data.typingAtA >= 0)) &&
+             (!('typingAtB' in data) || (data.typingAtB is int && data.typingAtB >= 0)) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
     }
@@ -435,13 +440,17 @@ service cloud.firestore {
              isValidParticipantPair(data.participantIds) &&
              data.text is string &&
              data.text.size() <= 4000 &&
-             data.messageType in ['text', 'skill'] &&
+             data.messageType in ['text', 'skill', 'image', 'video'] &&
              data.seq is int &&
              data.seq >= 0 &&
              (!('skillSlug' in data) || (data.skillSlug is string && data.skillSlug.size() <= 40)) &&
              (!('skillTitle' in data) || (data.skillTitle is string && data.skillTitle.size() <= 80)) &&
              (!('skillDescription' in data) || (data.skillDescription is string && data.skillDescription.size() <= 240)) &&
              (!('skillInstructions' in data) || (data.skillInstructions is string && data.skillInstructions.size() <= 4000)) &&
+             (!('mediaData' in data) || (data.mediaData is string && data.mediaData.size() <= 720000)) &&
+             (!('mediaThumbData' in data) || (data.mediaThumbData is string && data.mediaThumbData.size() <= 90000)) &&
+             (!('mediaDurationMs' in data) || (data.mediaDurationMs is int && data.mediaDurationMs >= 0 && data.mediaDurationMs <= 600000)) &&
+             (!('mediaMime' in data) || (data.mediaMime is string && data.mediaMime.size() <= 64)) &&
              data.createdAt is timestamp;
     }
 
@@ -453,7 +462,8 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(threadId) &&
                        incoming().keys().hasAll(['participantIds', 'lastSenderId', 'lastMessageText', 'lastMessageType', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['participantIds', 'lastSenderId', 'lastMessageText', 'lastMessageType', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantIds', 'lastSenderId', 'lastMessageText', 'lastMessageType', 'readSeqA', 'readSeqB', 'typingAtA', 'typingAtB', 'createdAt', 'updatedAt']) &&
+                       incoming().lastSenderId == request.auth.uid &&
                        isValidDmThread(incoming()) &&
                        incoming().createdAt <= request.time &&
                        incoming().updatedAt <= request.time;
@@ -463,9 +473,34 @@ service cloud.firestore {
                        request.auth.uid in existing().participantIds &&
                        incoming().participantIds == existing().participantIds &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt <= request.time &&
                        isValidDmThread(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['lastSenderId', 'lastMessageText', 'lastMessageType', 'updatedAt']);
+                       (
+                         (
+                           incoming().lastSenderId == request.auth.uid &&
+                           incoming().updatedAt <= request.time &&
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['lastSenderId', 'lastMessageText', 'lastMessageType', 'updatedAt']) ||
+                             (request.auth.uid == existing().participantIds[0] && incoming().diff(existing()).affectedKeys().hasOnly(['lastSenderId', 'lastMessageText', 'lastMessageType', 'updatedAt', 'readSeqA', 'typingAtA'])) ||
+                             (request.auth.uid == existing().participantIds[1] && incoming().diff(existing()).affectedKeys().hasOnly(['lastSenderId', 'lastMessageText', 'lastMessageType', 'updatedAt', 'readSeqB', 'typingAtB']))
+                           )
+                         ) ||
+                         (
+                           request.auth.uid == existing().participantIds[0] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readSeqA', 'typingAtA']) ||
+                           request.auth.uid == existing().participantIds[0] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readSeqA']) ||
+                           request.auth.uid == existing().participantIds[0] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['typingAtA'])
+                         ) ||
+                         (
+                           request.auth.uid == existing().participantIds[1] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readSeqB', 'typingAtB']) ||
+                           request.auth.uid == existing().participantIds[1] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readSeqB']) ||
+                           request.auth.uid == existing().participantIds[1] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['typingAtB'])
+                         )
+                       );
 
       allow delete: if false;
 
@@ -478,7 +513,7 @@ service cloud.firestore {
                          isValidId(threadId) &&
                          isValidId(msgId) &&
                          incoming().keys().hasAll(['senderId', 'participantIds', 'text', 'messageType', 'seq', 'createdAt']) &&
-                         incoming().keys().hasOnly(['senderId', 'participantIds', 'text', 'messageType', 'skillSlug', 'skillTitle', 'skillDescription', 'skillInstructions', 'seq', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'participantIds', 'text', 'messageType', 'skillSlug', 'skillTitle', 'skillDescription', 'skillInstructions', 'mediaData', 'mediaThumbData', 'mediaDurationMs', 'mediaMime', 'seq', 'createdAt']) &&
                          isValidDmMessage(incoming()) &&
                          incoming().createdAt <= request.time;
 

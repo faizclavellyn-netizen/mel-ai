@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.ChatNotificationHelper
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
 import com.example.data.MelAiService
@@ -35,22 +37,47 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
+    private var pendingOpenPeerUid by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Configure Firebase App Check with launch intent before any UI or Firebase calls.
         configureAppCheck(this, intent)
+        consumeNotificationIntent(intent)
 
         enableEdgeToEdge()
 
         setContent {
-            MelAiAppRoot()
+            MelAiAppRoot(
+                pendingOpenPeerUid = pendingOpenPeerUid,
+                onConsumePendingOpenPeer = { pendingOpenPeerUid = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationIntent(intent)
+    }
+
+    private fun consumeNotificationIntent(intent: Intent?) {
+        val peerUid = intent?.getStringExtra(ChatNotificationHelper.EXTRA_OPEN_MELCHAT_PEER_UID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (peerUid != null) {
+            pendingOpenPeerUid = peerUid
+            intent.removeExtra(ChatNotificationHelper.EXTRA_OPEN_MELCHAT_PEER_UID)
         }
     }
 }
 
 @Composable
-private fun MelAiAppRoot() {
+private fun MelAiAppRoot(
+    pendingOpenPeerUid: String?,
+    onConsumePendingOpenPeer: () -> Unit
+) {
     val auth = Firebase.auth
     val context = LocalContext.current
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -102,7 +129,11 @@ private fun MelAiAppRoot() {
             )
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             MelAiTheme(darkTheme = uiState.darkMode) {
-                MelChatScreen(viewModel = vm)
+                MelChatScreen(
+                    viewModel = vm,
+                    pendingOpenPeerUid = pendingOpenPeerUid,
+                    onConsumePendingOpenPeer = onConsumePendingOpenPeer
+                )
             }
         }
     }

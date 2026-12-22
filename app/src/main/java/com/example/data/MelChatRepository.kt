@@ -133,7 +133,11 @@ class MelChatRepository(
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         ) ?: return@mapNotNull null
                         val rawIsDev = doc.getBoolean("isDev") ?: false
-                        if (rawIsDev && !parsed.isDev) parsed.copy(isDev = true) else parsed
+                        val rawIsOnline = doc.getBoolean("isOnline") ?: false
+                        parsed.copy(
+                            isDev = rawIsDev || parsed.isDev,
+                            isOnline = rawIsOnline
+                        )
                     }.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
@@ -145,6 +149,36 @@ class MelChatRepository(
                     emit(emptyList())
                 }
         )
+    }
+
+    suspend fun updateMyPresence(
+        userId: String,
+        isOnline: Boolean
+    ): Result<Unit> {
+        val path = "publicProfiles/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val ref = publicProfilesCol().document(uid)
+            val existingSnap = runCatching { ref.get().await() }.getOrNull()
+            if (existingSnap == null || !existingSnap.exists()) {
+                return Result.success(Unit)
+            }
+            ref.set(
+                mapOf(
+                    "isOnline" to isOnline,
+                    "lastSeenAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
     }
 
     fun observeMyFollowing(userId: String): Flow<List<FollowDoc>> = flow {
@@ -391,19 +425,83 @@ class MelChatRepository(
         )
     }
 
+    suspend fun sendDmMedia(
+        myUid: String,
+        peerUid: String,
+        media: ProfileMediaStore.PreparedDmMedia,
+        caption: String = ""
+    ): Result<Unit> {
+        val safeCaption = caption.trim().take(4000)
+        val isVideo = media.messageType == "video"
+        val previewPrefix = if (isVideo) "🎥 Video" else "📷 Foto"
+        val preview = if (safeCaption.isNotEmpty()) "$previewPrefix · $safeCaption" else previewPrefix
+        return sendDmInternal(
+            myUid = myUid,
+            peerUid = peerUid,
+            text = safeCaption,
+            messageType = media.messageType,
+            previewText = preview.replace("\n", " ").take(180),
+            skill = null,
+            media = media
+        )
+    }
+
+    suspend fun markThreadRead(
+        threadId: String,
+        myUid: String,
+        participantIds: List<String>,
+        latestSeq: Long
+    ): Result<Unit> {
+        if (threadId.isBlank() || participantIds.size != 2 || latestSeq <= 0L) return Result.success(Unit)
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && uid in participantIds)
+            val field = if (participantIds[0] == uid) "readSeqA" else "readSeqB"
+            dmThreadsCol().document(threadId).update(field, latestSeq).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun updateTypingStatus(
+        threadId: String,
+        myUid: String,
+        participantIds: List<String>,
+        isTyping: Boolean
+    ): Result<Unit> {
+        if (threadId.isBlank() || participantIds.size != 2) return Result.success(Unit)
+        return try {
+            val uid = requireUserId()
+            check(uid == myUid && uid in participantIds)
+            val field = if (participantIds[0] == uid) "typingAtA" else "typingAtB"
+            val value = if (isTyping) System.currentTimeMillis() else 0L
+            dmThreadsCol().document(threadId).update(field, value).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Result.success(Unit)
+        }
+    }
+
     private suspend fun sendDmInternal(
         myUid: String,
         peerUid: String,
         text: String,
         messageType: String,
         previewText: String,
-        skill: AgentSkillDoc?
+        skill: AgentSkillDoc?,
+        media: ProfileMediaStore.PreparedDmMedia? = null
     ): Result<Unit> {
         val threadId = dmThreadIdFor(myUid, peerUid)
         return try {
             val uid = requireUserId()
             check(uid == myUid && peerUid.isNotBlank() && peerUid != uid)
             val pair = dmParticipantsFor(uid, peerUid)
+            val isSlotA = pair[0] == uid
             val threadRef = dmThreadsCol().document(threadId)
             val msgRef = threadRef.collection("messages").document()
             val seq = System.currentTimeMillis()
@@ -419,6 +517,12 @@ class MelChatRepository(
                     put("skillDescription", skill.description.trim().take(240))
                     put("skillInstructions", skill.instructions.trim().take(4000))
                 }
+                if (media != null) {
+                    put("mediaData", media.mediaData)
+                    if (media.mediaThumbData.isNotEmpty()) put("mediaThumbData", media.mediaThumbData)
+                    if (media.mediaDurationMs > 0L) put("mediaDurationMs", media.mediaDurationMs.coerceAtMost(600_000L))
+                    if (media.mediaMime.isNotEmpty()) put("mediaMime", media.mediaMime.take(64))
+                }
                 put("seq", seq)
                 put("createdAt", FieldValue.serverTimestamp())
             }
@@ -426,6 +530,8 @@ class MelChatRepository(
             // Ensure thread header exists or update metadata cleanly, then write message.
             val threadSnap = runCatching { threadRef.get().await() }.getOrNull()
             val batch = db.batch()
+            val readKey = if (isSlotA) "readSeqA" else "readSeqB"
+            val typingKey = if (isSlotA) "typingAtA" else "typingAtB"
             if (threadSnap != null && threadSnap.exists()) {
                 batch.update(
                     threadRef,
@@ -433,6 +539,8 @@ class MelChatRepository(
                         "lastSenderId" to uid,
                         "lastMessageText" to previewText.take(240),
                         "lastMessageType" to messageType,
+                        readKey to seq,
+                        typingKey to 0L,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -444,6 +552,10 @@ class MelChatRepository(
                         "lastSenderId" to uid,
                         "lastMessageText" to previewText.take(240),
                         "lastMessageType" to messageType,
+                        "readSeqA" to (if (isSlotA) seq else 0L),
+                        "readSeqB" to (if (!isSlotA) seq else 0L),
+                        "typingAtA" to 0L,
+                        "typingAtB" to 0L,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
