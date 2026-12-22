@@ -127,10 +127,14 @@ class MelChatRepository(
                 .limit(60)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        PublicProfileDoc::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                    snapshot.documents.mapNotNull { doc ->
+                        val parsed = doc.toObject(
+                            PublicProfileDoc::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: return@mapNotNull null
+                        val rawIsDev = doc.getBoolean("isDev") ?: false
+                        if (rawIsDev && !parsed.isDev) parsed.copy(isDev = true) else parsed
+                    }.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                 }
                 .catch { error ->
                     val fsError = generateSequence(error) { it.cause }

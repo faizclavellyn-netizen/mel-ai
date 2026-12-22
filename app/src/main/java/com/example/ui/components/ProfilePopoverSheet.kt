@@ -101,10 +101,13 @@ fun ProfileSheet(
     bannerMedia: BannerMedia?,
     followersCount: Int = 0,
     followingCount: Int = 0,
+    followersText: String? = null,
+    followingText: String? = null,
     onPickAvatar: () -> Unit,
     onPickBanner: () -> Unit,
     onRemoveBanner: () -> Unit,
     onSaveProfile: (displayName: String, username: String, bio: String, birthDay: Int, birthMonth: Int, birthYear: Int) -> Unit,
+    onOpenAbout: (() -> Unit)? = null,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -449,13 +452,23 @@ fun ProfileSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val resolvedFollowersText = followersText ?: if (isDevAccount) {
+                        com.example.data.DEV_DISPLAY_FOLLOWERS_TEXT
+                    } else {
+                        com.example.data.formatCountId(followersCount)
+                    }
+                    val resolvedFollowingText = followingText ?: if (isDevAccount) {
+                        com.example.data.DEV_DISPLAY_FOLLOWING_TEXT
+                    } else {
+                        com.example.data.formatCountId(followingCount)
+                    }
                     ProfileStatPill(
-                        count = followersCount,
+                        countText = resolvedFollowersText,
                         label = "Pengikut",
                         modifier = Modifier.testTag("profile_followers_stat")
                     )
                     ProfileStatPill(
-                        count = followingCount,
+                        countText = resolvedFollowingText,
                         label = "Mengikuti",
                         modifier = Modifier.testTag("profile_following_stat")
                     )
@@ -749,6 +762,40 @@ fun ProfileSheet(
 
                 HorizontalDivider(color = colors.borderSubtle)
 
+                if (onOpenAbout != null) {
+                    Surface(
+                        onClick = {
+                            onDismiss()
+                            onOpenAbout()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_about_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = MelIcons.Info,
+                                contentDescription = "Tentang Mel AI",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Tentang Mel AI",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
+
                 Surface(
                     onClick = onSignOut,
                     shape = RoundedCornerShape(12.dp),
@@ -920,6 +967,19 @@ fun ProfileStatPill(
     label: String,
     modifier: Modifier = Modifier
 ) {
+    ProfileStatPill(
+        countText = com.example.data.formatCountId(count),
+        label = label,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ProfileStatPill(
+    countText: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
     val colors = MelTheme.colors
     FluidGlassPill(
         shadowElevation = 2.dp,
@@ -931,7 +991,7 @@ fun ProfileStatPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = com.example.data.formatCountId(count),
+                text = countText,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,

@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
@@ -18,6 +19,8 @@ data class PublicProfileDoc(
     val avatarData: String = "",
     val bannerData: String = "",
     val noteText: String = "",
+    @get:PropertyName("isDev")
+    @PropertyName("isDev")
     val isDev: Boolean = false,
     val joinedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -102,8 +105,10 @@ data class OwnerBroadcastDoc(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
-const val DEV_DISPLAY_FOLLOWERS = 3255
+const val DEV_DISPLAY_FOLLOWERS = 8880
 const val DEV_DISPLAY_FOLLOWING = 5
+const val DEV_DISPLAY_FOLLOWERS_TEXT = "8.88k"
+const val DEV_DISPLAY_FOLLOWING_TEXT = "5"
 
 fun formatCountId(count: Int): String {
     if (count < 1000) return count.toString()

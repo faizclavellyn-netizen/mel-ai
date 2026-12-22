@@ -61,8 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AgentSkillDoc
-import com.example.data.DEV_DISPLAY_FOLLOWERS
-import com.example.data.DEV_DISPLAY_FOLLOWING
+import com.example.data.DEV_DISPLAY_FOLLOWERS_TEXT
+import com.example.data.DEV_DISPLAY_FOLLOWING_TEXT
 import com.example.data.DmMessageDoc
 import com.example.data.DmThreadDoc
 import com.example.data.MelChatTab
@@ -380,8 +380,8 @@ private fun MelChatHubContent(
             uid in mutualIds && it.noteText.isNotBlank()
         }.take(14)
     }
-    val headerFollowersText = formatCountId(if (isDevAccount) DEV_DISPLAY_FOLLOWERS else followerIds.size)
-    val headerFollowingText = formatCountId(if (isDevAccount) DEV_DISPLAY_FOLLOWING else followingIds.size)
+    val headerFollowersText = if (isDevAccount) DEV_DISPLAY_FOLLOWERS_TEXT else formatCountId(followerIds.size)
+    val headerFollowingText = if (isDevAccount) DEV_DISPLAY_FOLLOWING_TEXT else formatCountId(followingIds.size)
 
     Column(
         modifier = Modifier
@@ -938,6 +938,7 @@ private fun UserDirectoryCard(
             Text(
                 text = buildString {
                     append("@${profile.username.ifBlank { "meluser" }}")
+                    if (profile.isDev) append(" · $DEV_DISPLAY_FOLLOWERS_TEXT pengikut")
                     if (isMutual) append(" · Mutual")
                     else if (isFollower) append(" · Mengikutimu")
                 },

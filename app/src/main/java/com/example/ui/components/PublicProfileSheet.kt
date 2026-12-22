@@ -41,10 +41,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.DEV_DISPLAY_FOLLOWERS
-import com.example.data.DEV_DISPLAY_FOLLOWING
+import com.example.data.DEV_DISPLAY_FOLLOWERS_TEXT
+import com.example.data.DEV_DISPLAY_FOLLOWING_TEXT
 import com.example.data.ProfileMediaStore
 import com.example.data.PublicProfileDoc
+import com.example.data.formatCountId
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -77,8 +78,8 @@ fun PublicProfileSheet(
     val customBannerBitmap = remember(profile.bannerData) {
         ProfileMediaStore.decodeBase64Bitmap(profile.bannerData)
     }
-    val displayFollowers = if (profile.isDev) DEV_DISPLAY_FOLLOWERS else followersCount
-    val displayFollowing = if (profile.isDev) DEV_DISPLAY_FOLLOWING else followingCount
+    val displayFollowersText = if (profile.isDev) DEV_DISPLAY_FOLLOWERS_TEXT else formatCountId(followersCount)
+    val displayFollowingText = if (profile.isDev) DEV_DISPLAY_FOLLOWING_TEXT else formatCountId(followingCount)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -305,12 +306,12 @@ fun PublicProfileSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ProfileStatPill(
-                                count = displayFollowers,
+                                countText = displayFollowersText,
                                 label = "Pengikut",
                                 modifier = Modifier.testTag("public_profile_followers_stat")
                             )
                             ProfileStatPill(
-                                count = displayFollowing,
+                                countText = displayFollowingText,
                                 label = "Mengikuti",
                                 modifier = Modifier.testTag("public_profile_following_stat")
                             )

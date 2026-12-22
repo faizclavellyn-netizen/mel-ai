@@ -127,8 +127,17 @@ fun MelChatNotificationsTab(
                     canDelete = isDevAccount,
                     onDelete = { onDeleteBroadcast(bc.id) },
                     onTapAuthor = {
-                        if (authorProfile != null && authorProfile.userId != myUid) {
-                            onOpenProfile(authorProfile)
+                        val target = authorProfile ?: PublicProfileDoc(
+                            id = bc.authorUid,
+                            userId = bc.authorUid,
+                            displayName = bc.authorName.ifBlank { "Owner Mel AI" },
+                            username = bc.authorUsername.ifBlank { "mel" },
+                            photoUrl = bc.authorPhotoUrl,
+                            avatarData = bc.authorAvatarData,
+                            isDev = true
+                        )
+                        if (target.userId != myUid) {
+                            onOpenProfile(target.copy(isDev = true))
                         }
                     }
                 )

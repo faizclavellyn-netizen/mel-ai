@@ -135,6 +135,7 @@ import com.example.data.defaultUsernameFrom
 import com.example.ui.MelChatSocialViewModel
 import com.example.ui.MelViewModel
 import com.example.ui.StreamState
+import com.example.ui.components.AboutMelScreen
 import com.example.ui.components.ChainOfThoughtTimeline
 import com.example.ui.components.ComposerDock
 import com.example.ui.components.CreateEditSkillDialog
@@ -189,6 +190,7 @@ fun MelChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showProfileSheet by remember { mutableStateOf(false) }
     var showMelChatOverlay by remember { mutableStateOf(false) }
+    var showAboutOverlay by remember { mutableStateOf(false) }
 
     val socialViewModel: MelChatSocialViewModel = viewModel(
         key = "melchat_${viewModel.currentUserId}",
@@ -868,6 +870,7 @@ fun MelChatScreen(
                     onOpenProfile = { showProfileSheet = true },
                     onOpenTools = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
                     onOpenMelChat = { showMelChatOverlay = true },
+                    onOpenAbout = { showAboutOverlay = true },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -923,6 +926,10 @@ fun MelChatScreen(
                                 scope.launch { drawerState.close() }
                                 showMelChatOverlay = true
                             },
+                            onOpenAbout = {
+                                scope.launch { drawerState.close() }
+                                showAboutOverlay = true
+                            },
                             onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
                     }
@@ -952,6 +959,8 @@ fun MelChatScreen(
             bannerMedia = bannerMedia,
             followersCount = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWERS else myFollowerIds.size,
             followingCount = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWING else myFollowingIds.size,
+            followersText = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWERS_TEXT else null,
+            followingText = if (isDevAccount) com.example.data.DEV_DISPLAY_FOLLOWING_TEXT else null,
             onPickAvatar = {
                 profileAvatarPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -990,6 +999,10 @@ fun MelChatScreen(
                     birthMonth = newBirthMonth,
                     birthYear = newBirthYear
                 )
+            },
+            onOpenAbout = {
+                showProfileSheet = false
+                showAboutOverlay = true
             },
             onSignOut = {
                 showProfileSheet = false
@@ -1075,6 +1088,12 @@ fun MelChatScreen(
                 socialViewModel.showToast("@${msg.skillSlug} dipasang ke Tools")
             },
             onDismiss = { showMelChatOverlay = false }
+        )
+    }
+
+    if (showAboutOverlay) {
+        AboutMelScreen(
+            onDismiss = { showAboutOverlay = false }
         )
     }
 }

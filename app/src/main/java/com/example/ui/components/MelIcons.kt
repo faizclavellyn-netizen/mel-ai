@@ -615,4 +615,51 @@ object MelIcons {
             }
         }
     }
+
+    /** Minimal circle-i info icon for Tentang Mel AI */
+    val Info: ImageVector by lazy {
+        strokeIcon("MelInfo") {
+            strokePath(1.75f) {
+                moveTo(21f, 12f)
+                curveTo(21f, 16.97f, 16.97f, 21f, 12f, 21f)
+                curveTo(7.03f, 21f, 3f, 16.97f, 3f, 12f)
+                curveTo(3f, 7.03f, 7.03f, 3f, 12f, 3f)
+                curveTo(16.97f, 3f, 21f, 7.03f, 21f, 12f); close()
+            }
+            strokePath(1.85f) {
+                moveTo(12f, 11.2f); lineTo(12f, 16.2f)
+                moveTo(12f, 8f); lineTo(12f, 8.05f)
+            }
+        }
+    }
+
+    /** Minimal code brackets icon */
+    val CodeBrackets: ImageVector by lazy {
+        strokeIcon("MelCodeBrackets") {
+            strokePath(1.8f) {
+                moveTo(8.5f, 7.5f); lineTo(4f, 12f); lineTo(8.5f, 16.5f)
+                moveTo(15.5f, 7.5f); lineTo(20f, 12f); lineTo(15.5f, 16.5f)
+                moveTo(13.2f, 5.5f); lineTo(10.8f, 18.5f)
+            }
+        }
+    }
+
+    /** Minimal lock icon for privacy/security */
+    val Lock: ImageVector by lazy {
+        strokeIcon("MelLock") {
+            strokePath(1.75f) {
+                moveTo(7f, 10.5f); lineTo(17f, 10.5f)
+                quadTo(19f, 10.5f, 19f, 12.5f); lineTo(19f, 18.5f)
+                quadTo(19f, 20.5f, 17f, 20.5f); lineTo(7f, 20.5f)
+                quadTo(5f, 20.5f, 5f, 18.5f); lineTo(5f, 12.5f)
+                quadTo(5f, 10.5f, 7f, 10.5f); close()
+            }
+            strokePath(1.75f) {
+                moveTo(8.2f, 10.5f); lineTo(8.2f, 7.6f)
+                curveTo(8.2f, 5.5f, 9.9f, 3.8f, 12f, 3.8f)
+                curveTo(14.1f, 3.8f, 15.8f, 5.5f, 15.8f, 7.6f)
+                lineTo(15.8f, 10.5f)
+            }
+        }
+    }
 }

@@ -93,6 +93,7 @@ fun SidebarDrawerContent(
     onOpenProfile: () -> Unit,
     onOpenTools: () -> Unit = {},
     onOpenMelChat: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -438,6 +439,35 @@ fun SidebarDrawerContent(
         }
 
         HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+
+        // About Mel AI Footer Row
+        Surface(
+            onClick = onOpenAbout,
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sidebar_about_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = MelIcons.Info,
+                    contentDescription = "Tentang Mel AI",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Tentang Mel AI",
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary,
+                    fontFamily = PlusJakartaSansFontFamily
+                )
+            }
+        }
 
         // Theme Toggle Footer
         Surface(
