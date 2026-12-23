@@ -143,6 +143,7 @@ import com.example.ui.components.AboutMelScreen
 import com.example.ui.components.ChainOfThoughtTimeline
 import com.example.ui.components.ComposerDock
 import com.example.ui.components.CreateEditSkillDialog
+import com.example.ui.components.FluidGlassCircleButton
 import com.example.ui.components.FluidGlassPill
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MarkdownText
@@ -584,6 +585,57 @@ fun MelChatScreen(
         }
     }
 
+    var homeEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        homeEntered = true
+    }
+
+    val topMenuAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, delayMillis = 20, easing = FastOutSlowInEasing),
+        label = "topMenuAlpha"
+    )
+    val topMenuOffsetY by animateDpAsState(
+        targetValue = if (homeEntered) 0.dp else (-18).dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "topMenuOffsetY"
+    )
+    val topBrandAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 380, delayMillis = 60, easing = FastOutSlowInEasing),
+        label = "topBrandAlpha"
+    )
+    val topActionScale by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0.76f,
+        animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMediumLow),
+        label = "topActionScale"
+    )
+    val topMelChatAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 340, delayMillis = 90, easing = FastOutSlowInEasing),
+        label = "topMelChatAlpha"
+    )
+    val topNewChatAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 340, delayMillis = 135, easing = FastOutSlowInEasing),
+        label = "topNewChatAlpha"
+    )
+    val topProfileAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, delayMillis = 180, easing = FastOutSlowInEasing),
+        label = "topProfileAlpha"
+    )
+    val composerAlpha by animateFloatAsState(
+        targetValue = if (homeEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, delayMillis = 110, easing = FastOutSlowInEasing),
+        label = "composerAlpha"
+    )
+    val composerOffsetY by animateDpAsState(
+        targetValue = if (homeEntered) 0.dp else 110.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+        label = "composerOffsetY"
+    )
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpandedTablet = maxWidth >= 840.dp
         val isDrawerOpenOrOpening = !isExpandedTablet && drawerState.targetValue == DrawerValue.Open
@@ -624,7 +676,7 @@ fun MelChatScreen(
                 LiquidBackdrop(isAgentMode = isAgent)
 
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar
+                    // Top Bar with Glass Circles & Staggered Entrance Animation
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -635,45 +687,61 @@ fun MelChatScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (showMenuBtn) {
-                                IconButton(
+                                FluidGlassCircleButton(
                                     onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier.testTag("open_sidebar_button")
+                                    visualSize = 40.dp,
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            alpha = topMenuAlpha
+                                            translationY = topMenuOffsetY.toPx()
+                                            scaleX = topActionScale
+                                            scaleY = topActionScale
+                                        }
+                                        .testTag("open_sidebar_button")
                                 ) {
                                     Icon(
                                         imageVector = MelIcons.Menu,
                                         contentDescription = "Buka riwayat percakapan",
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(22.dp)
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(if (showMenuBtn) 2.dp else 10.dp))
+                            Spacer(Modifier.width(if (showMenuBtn) 4.dp else 10.dp))
                             Text(
                                 text = "Mel AI",
                                 style = TextStyle(
                                     fontFamily = NewsreaderFontFamily,
                                     fontSize = 21.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
-                                )
+                                ),
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = topBrandAlpha
+                                    translationY = topMenuOffsetY.toPx() * 0.7f
+                                }
                             )
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             AnimatedVisibility(
                                 visible = isAgent,
                                 enter = fadeIn() + scaleIn(),
                                 exit = fadeOut() + scaleOut()
                             ) {
-                                IconButton(
+                                FluidGlassCircleButton(
                                     onClick = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
+                                    visualSize = 38.dp,
                                     modifier = Modifier.testTag("open_tools_button")
                                 ) {
                                     Icon(
                                         imageVector = MelIcons.Tools,
                                         contentDescription = "Tools Agent",
                                         tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
@@ -683,46 +751,70 @@ fun MelChatScreen(
                                 enter = fadeIn() + scaleIn(),
                                 exit = fadeOut() + scaleOut()
                             ) {
-                                IconButton(
+                                FluidGlassCircleButton(
                                     onClick = { viewModel.toggleSandbox() },
+                                    visualSize = 38.dp,
                                     modifier = Modifier.testTag("open_sandbox_button")
                                 ) {
                                     Icon(
                                         imageVector = MelIcons.Terminal,
                                         contentDescription = "Buka atau tutup Terminal",
                                         tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
 
-                            IconButton(
+                            FluidGlassCircleButton(
                                 onClick = { showMelChatOverlay = true },
-                                modifier = Modifier.testTag("top_melchat_button")
+                                visualSize = 38.dp,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = topMelChatAlpha
+                                        translationY = topMenuOffsetY.toPx()
+                                        scaleX = topActionScale
+                                        scaleY = topActionScale
+                                    }
+                                    .testTag("top_melchat_button")
                             ) {
                                 Icon(
                                     imageVector = MelIcons.Users,
                                     contentDescription = "Buka MelChat sosial",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
-                            IconButton(
+                            FluidGlassCircleButton(
                                 onClick = { viewModel.startNewChat() },
-                                modifier = Modifier.testTag("top_new_chat_button")
+                                visualSize = 38.dp,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = topNewChatAlpha
+                                        translationY = topMenuOffsetY.toPx()
+                                        scaleX = topActionScale
+                                        scaleY = topActionScale
+                                    }
+                                    .testTag("top_new_chat_button")
                             ) {
                                 Icon(
                                     imageVector = MelIcons.NewChat,
                                     contentDescription = "Obrolan baru",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
                             IconButton(
                                 onClick = { showProfileSheet = true },
-                                modifier = Modifier.testTag("profile_button")
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = topProfileAlpha
+                                        translationY = topMenuOffsetY.toPx()
+                                        scaleX = topActionScale
+                                        scaleY = topActionScale
+                                    }
+                                    .testTag("profile_button")
                             ) {
                                 ProfileAvatarRing(
                                     displayName = effectiveDisplayName,
@@ -926,7 +1018,11 @@ fun MelChatScreen(
                                 micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
-                        onSendOrStop = { viewModel.sendOrStop() }
+                        onSendOrStop = { viewModel.sendOrStop() },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = composerAlpha
+                            translationY = composerOffsetY.toPx()
+                        }
                     )
                 }
             }
@@ -1192,15 +1288,64 @@ private fun HeroEmptyStage(
     onBlobClick: () -> Unit
 ) {
     val colors = MelTheme.colors
+    var stageEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        stageEntered = true
+    }
+
+    val blobEnterScale by animateFloatAsState(
+        targetValue = if (stageEntered) 1f else 0.66f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        label = "blobEnterScale"
+    )
+    val blobEnterAlpha by animateFloatAsState(
+        targetValue = if (stageEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "blobEnterAlpha"
+    )
+    val greetingEnterAlpha by animateFloatAsState(
+        targetValue = if (stageEntered) 1f else 0f,
+        animationSpec = tween(durationMillis = 460, delayMillis = 190, easing = FastOutSlowInEasing),
+        label = "greetingEnterAlpha"
+    )
+    val greetingEnterOffsetY by animateDpAsState(
+        targetValue = if (stageEntered) 0.dp else 28.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 240f),
+        label = "greetingEnterOffsetY"
+    )
+    val greetingEnterScale by animateFloatAsState(
+        targetValue = if (stageEntered) 1f else 0.93f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        label = "greetingEnterScale"
+    )
+
     val greetingInfinite = rememberInfiniteTransition(label = "greetingFade")
     val breathingAlpha by greetingInfinite.animateFloat(
-        initialValue = 0.42f,
+        initialValue = 0.52f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "greetingAlpha"
+    )
+    val blobFloatOffset by greetingInfinite.animateFloat(
+        initialValue = -7f,
+        targetValue = 7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "blobFloatOffset"
+    )
+    val blobBreathScale by greetingInfinite.animateFloat(
+        initialValue = 0.985f,
+        targetValue = 1.018f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "blobBreathScale"
     )
 
     Column(
@@ -1210,21 +1355,32 @@ private fun HeroEmptyStage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        MelBlobCanvas(
-            mood = mood,
-            isAgentMode = isAgentMode,
-            isDarkMode = isDarkMode,
-            size = 228.dp,
-            onClick = onBlobClick
-        )
+        Box(
+            modifier = Modifier.graphicsLayer {
+                alpha = blobEnterAlpha
+                translationY = blobFloatOffset.dp.toPx()
+                val s = blobEnterScale * blobBreathScale
+                scaleX = s
+                scaleY = s
+            }
+        ) {
+            MelBlobCanvas(
+                mood = mood,
+                isAgentMode = isAgentMode,
+                isDarkMode = isDarkMode,
+                size = 228.dp,
+                onClick = onBlobClick
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
 
         AnimatedContent(
             targetState = isAgentMode,
             transitionSpec = {
-                fadeIn(tween(420, easing = FastOutSlowInEasing)) togetherWith
-                    fadeOut(tween(260, easing = FastOutSlowInEasing))
+                (fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(340)) { it / 4 }) togetherWith
+                    fadeOut(tween(220, easing = FastOutSlowInEasing))
             },
             label = "greetingModeFade"
         ) { agent ->
@@ -1232,16 +1388,22 @@ private fun HeroEmptyStage(
                 text = if (agent) "Apa yang ingin dibangun Mel Agent hari ini?" else "Haii, Ada yang bisa Mel bantu Hari Ini?",
                 style = TextStyle(
                     fontFamily = NewsreaderFontFamily,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
                     lineHeight = 32.sp,
                     color = colors.textPrimary,
-                    letterSpacing = (-0.4).sp
+                    letterSpacing = (-0.5).sp
                 ),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .widthIn(max = 360.dp)
                     .padding(horizontal = 8.dp)
-                    .graphicsLayer { alpha = breathingAlpha }
+                    .graphicsLayer {
+                        alpha = greetingEnterAlpha * breathingAlpha
+                        translationY = greetingEnterOffsetY.toPx()
+                        scaleX = greetingEnterScale
+                        scaleY = greetingEnterScale
+                    }
             )
         }
     }

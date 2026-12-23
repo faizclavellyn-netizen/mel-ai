@@ -138,7 +138,15 @@ fun SidebarDrawerContent(
                 else Modifier.width(292.dp)
             )
             .clip(drawerShape)
-            .background(colors.glassSidebar)
+            .background(
+                Brush.verticalGradient(
+                    colors = if (colors.isDark) {
+                        listOf(Color(0xFF171922).copy(alpha = 0.88f), Color(0xFF101218).copy(alpha = 0.90f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.84f), Color(0xFFF6F7FB).copy(alpha = 0.88f))
+                    }
+                )
+            )
     ) {
         Column(
             modifier = Modifier
@@ -440,65 +448,69 @@ fun SidebarDrawerContent(
 
         HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
-        // About Mel AI Footer Row
-        Surface(
+        // About Mel AI Footer Fluid Glass Pill
+        FluidGlassPill(
             onClick = onOpenAbout,
-            shape = RoundedCornerShape(12.dp),
-            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sidebar_about_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = MelIcons.Info,
                     contentDescription = "Tentang Mel AI",
-                    tint = colors.textSecondary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "Tentang Mel AI",
                     fontSize = 13.5.sp,
-                    color = colors.textSecondary,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textPrimary,
                     fontFamily = PlusJakartaSansFontFamily
                 )
             }
         }
 
-        // Theme Toggle Footer
-        Surface(
+        Spacer(Modifier.height(8.dp))
+
+        // Theme Toggle Footer Fluid Glass Pill
+        FluidGlassPill(
             onClick = onToggleTheme,
-            shape = RoundedCornerShape(12.dp),
-            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("theme_toggle_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = if (isDarkMode) MelIcons.Sun else MelIcons.Moon,
                     contentDescription = "Ganti tema",
-                    tint = colors.textSecondary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = if (isDarkMode) "Mode terang" else "Mode gelap",
                     fontSize = 13.5.sp,
-                    color = colors.textSecondary,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textPrimary,
                     fontFamily = PlusJakartaSansFontFamily
                 )
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Sidebar Bottom Profile Card
         val formattedCredits = remember(userCredits) {

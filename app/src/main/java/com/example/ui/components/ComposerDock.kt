@@ -205,14 +205,15 @@ fun ComposerDock(
                 enter = fadeIn(tween(150)) + expandVertically(tween(180)),
                 exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.glassMenu,
-                    shadowElevation = if (colors.isDark) 0.dp else 10.dp,
-                    border = BorderStroke(1.dp, colors.borderHairline),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
+                        .fluidGlass(
+                            shape = RoundedCornerShape(22.dp),
+                            frostedOverlay = true,
+                            cornerRadiusDp = 22.dp
+                        )
                         .testTag("agent_mention_popup")
                 ) {
                     Column(modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)) {
@@ -336,13 +337,9 @@ fun ComposerDock(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fluidGlass(
-                            shape = RoundedCornerShape(28.dp),
-                            selected = inputFocused,
-                            accentTint = if (isAgent) AgentOrange else if (inputFocused) MelCyan else null,
-                            frostedOverlay = true,
-                            shadowElevation = if (colors.isDark) 8.dp else 10.dp,
-                            cornerRadiusDp = 28.dp
+                        .fluidGlassInputBar(
+                            cornerRadiusDp = 28.dp,
+                            focused = inputFocused
                         )
                 ) {
                     Column(

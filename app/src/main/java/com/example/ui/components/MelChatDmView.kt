@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,6 +142,7 @@ fun MelChatDmView(
     val listState = rememberLazyListState()
     var menuExpanded by remember { mutableStateOf(false) }
     var attachMenuExpanded by remember { mutableStateOf(false) }
+    var dmInputFocused by remember { mutableStateOf(false) }
     var lightboxImageData by remember { mutableStateOf<String?>(null) }
     var playingVideoFile by remember { mutableStateOf<File?>(null) }
     var loadingVideoId by remember { mutableStateOf<String?>(null) }
@@ -684,10 +686,9 @@ fun MelChatDmView(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fluidGlass(
-                            shape = RoundedCornerShape(24.dp),
-                            shadowElevation = 5.dp,
-                            cornerRadiusDp = 24.dp
+                        .fluidGlassInputBar(
+                            cornerRadiusDp = 24.dp,
+                            focused = dmInputFocused
                         )
                         .padding(horizontal = 15.dp, vertical = 12.dp)
                 ) {
@@ -713,6 +714,7 @@ fun MelChatDmView(
                         maxLines = 4,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onFocusChanged { dmInputFocused = it.isFocused }
                             .testTag("melchat_dm_input")
                     )
                 }
