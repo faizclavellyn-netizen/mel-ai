@@ -26,7 +26,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,20 +38,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,13 +87,12 @@ import com.example.ui.components.FluidGlassCard
 import com.example.ui.components.FluidGlassCircleButton
 import com.example.ui.components.FluidGlassPill
 import com.example.ui.components.MarkdownText
-import com.example.ui.components.MelBlobCanvas
 import com.example.ui.components.MelIcons
-import com.example.ui.components.fluidGlassInputBar
+import com.example.ui.components.MelMiniBlobAvatar
+import com.example.ui.components.fluidGlass
 import com.example.ui.theme.AgentCyan
 import com.example.ui.theme.MelAiTheme
 import com.example.ui.theme.MelCyan
-import com.example.ui.theme.MelPink
 import com.example.ui.theme.MelTheme
 import com.example.ui.theme.MelViolet
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -103,9 +100,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Floating translucent Fluid Liquid Glass overlay for Asisten MelAI.
- * Triggered by Android Digital Assistant gesture (long-press Power/Home), ACTION_ASSIST,
- * ACTION_VOICE_COMMAND, or the "Coba Asisten" button inside Pengaturan.
+ * Compact Google/Gemini-style floating Fluid Liquid Glass pill overlay for Asisten MelAI.
+ * Left: animated MelBlob logo. Center: live voice/text input. Right: Mic + Send.
+ * Floating controls above the pill: Fullscreen expand button + Close (X) button.
  */
 class MelAssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,7 +116,7 @@ class MelAssistantActivity : ComponentActivity() {
         setContent {
             val isDark = isSystemInDarkTheme()
             MelAiTheme(darkTheme = isDark) {
-                MelAssistantOverlaySheet(
+                MelAssistantFloatingPillOverlay(
                     previewMode = previewMode,
                     initialPrompt = initialPrompt,
                     onOpenMainApp = {
@@ -145,7 +142,7 @@ private enum class AssistantStage {
 }
 
 @Composable
-private fun MelAssistantOverlaySheet(
+private fun MelAssistantFloatingPillOverlay(
     previewMode: Boolean,
     initialPrompt: String,
     onOpenMainApp: () -> Unit,
@@ -156,10 +153,10 @@ private fun MelAssistantOverlaySheet(
     val colors = MelTheme.colors
     val aiService = remember { MelAiService() }
 
-    var sheetVisible by remember { mutableStateOf(false) }
+    var overlayVisible by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf(AssistantStage.IDLE) }
     var inputText by remember { mutableStateOf(initialPrompt) }
-    var statusLabel by remember { mutableStateOf("Siap membantu") }
+    var statusHint by remember { mutableStateOf("Tanya atau perintah MelAI…") }
     var lastUserQuery by remember { mutableStateOf("") }
     var responseText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf("") }
@@ -182,79 +179,79 @@ private fun MelAssistantOverlaySheet(
         when (val action = MelAssistantActionExecutor.tryExecute(context, clean)) {
             is AssistantActionResult.AppLaunched -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Berhasil dibuka"
+                statusHint = "Membuka ${action.appName}…"
                 actionSuccessBadge = "Membuka ${action.appName}"
                 responseText = "MelAI langsung membuka **${action.appName}** untuk kamu."
                 scope.launch {
-                    delay(900L)
+                    delay(850L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.AlarmScheduled -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Alarm disiapkan"
+                statusHint = action.label
                 actionSuccessBadge = action.label
                 responseText = "**${action.label}** lewat aplikasi Jam Android."
                 scope.launch {
-                    delay(1100L)
+                    delay(1050L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.TimerScheduled -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Timer disiapkan"
+                statusHint = action.label
                 actionSuccessBadge = action.label
                 responseText = "**${action.label}** lewat aplikasi Jam Android."
                 scope.launch {
-                    delay(1100L)
+                    delay(1050L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.YouTubeSearchOpened -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Membuka YouTube"
+                statusHint = "Membuka YouTube…"
                 actionSuccessBadge = "Cari: ${action.query}"
                 responseText = "Mencari **${action.query}** di YouTube."
                 scope.launch {
-                    delay(900L)
+                    delay(850L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.WebSearchOpened -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Membuka pencarian"
+                statusHint = "Membuka Google…"
                 actionSuccessBadge = "Google: ${action.query}"
                 responseText = "Membuka pencarian web untuk **${action.query}**."
                 scope.launch {
-                    delay(900L)
+                    delay(850L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.WhatsAppDraftOpened -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Draft WhatsApp"
+                statusHint = "Draft WhatsApp dibuka"
                 actionSuccessBadge = "Draft siap dikirim"
-                responseText = "Draft pesan sudah dibuka di WhatsApp:\n\n> ${action.message}"
+                responseText = "Draft pesan dibuka di WhatsApp:\n\n> ${action.message}"
                 scope.launch {
-                    delay(1200L)
+                    delay(1150L)
                     onDismiss()
                 }
             }
 
             is AssistantActionResult.AppNotFound -> {
                 stage = AssistantStage.RESPONDED
-                statusLabel = "Aplikasi tidak ditemukan"
-                responseText = "Maaf, MelAI belum menemukan aplikasi **${action.requestedName}** di HP ini. Pastikan namanya sesuai atau sudah terpasang."
+                statusHint = "Aplikasi tidak ditemukan"
+                responseText = "Belum menemukan aplikasi **${action.requestedName}** di HP ini."
             }
 
             is AssistantActionResult.NeedsAi -> {
                 stage = AssistantStage.THINKING
-                statusLabel = "Berpikir…"
+                statusHint = "Berpikir…"
                 responseText = ""
                 scope.launch {
                     runCatching {
@@ -262,11 +259,11 @@ private fun MelAssistantOverlaySheet(
                             appMode = AppMode.CHAT,
                             modelMode = MelModelMode.MEL_3_LYRIA,
                             priorHistory = emptyList(),
-                            userPrompt = "Jawab singkat, padat, dan praktis (maksimal 3-4 kalimat atau poin ringkas) sebagai asisten overlay HP:\n${action.prompt}",
+                            userPrompt = "Jawab singkat, padat, dan praktis (maksimal 3 kalimat) sebagai asisten overlay HP:\n${action.prompt}",
                             attachments = emptyList(),
                             onFirstChunk = {
                                 stage = AssistantStage.RESPONDED
-                                statusLabel = "Menjawab"
+                                statusHint = "Tanya lagi…"
                             },
                             onTextUpdate = { updated ->
                                 responseText = updated
@@ -274,11 +271,11 @@ private fun MelAssistantOverlaySheet(
                         )
                     }.onSuccess { finalText ->
                         stage = AssistantStage.RESPONDED
-                        statusLabel = "Selesai"
+                        statusHint = "Tanya lagi…"
                         if (responseText.isBlank()) responseText = finalText
                     }.onFailure { err ->
                         stage = AssistantStage.ERROR
-                        statusLabel = "Gagal terhubung"
+                        statusHint = "Gagal terhubung"
                         errorMessage = err.message ?: "Tidak bisa terhubung ke otak MelAI saat ini."
                     }
                 }
@@ -289,7 +286,7 @@ private fun MelAssistantOverlaySheet(
     fun startVoiceListening() {
         val sr = recognizer
         if (sr == null) {
-            statusLabel = "Layanan suara tidak tersedia"
+            statusHint = "Layanan suara tidak tersedia"
             stage = AssistantStage.IDLE
             return
         }
@@ -300,12 +297,12 @@ private fun MelAssistantOverlaySheet(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         stage = AssistantStage.LISTENING
-        statusLabel = "Mendengarkan…"
+        statusHint = "Mendengarkan…"
         actionSuccessBadge = null
         errorMessage = ""
         runCatching { sr.startListening(listenIntent) }.onFailure {
             stage = AssistantStage.IDLE
-            statusLabel = "Ketuk mikrofon atau ketik perintah"
+            statusHint = "Tanya atau perintah MelAI…"
         }
     }
 
@@ -316,7 +313,7 @@ private fun MelAssistantOverlaySheet(
             startVoiceListening()
         } else {
             stage = AssistantStage.IDLE
-            statusLabel = "Mode ketik aktif (izin mic ditolak)"
+            statusHint = "Mode ketik aktif"
         }
     }
 
@@ -325,7 +322,7 @@ private fun MelAssistantOverlaySheet(
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     stage = AssistantStage.LISTENING
-                    statusLabel = "Mendengarkan…"
+                    statusHint = "Mendengarkan…"
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -333,19 +330,17 @@ private fun MelAssistantOverlaySheet(
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
-                    if (stage == AssistantStage.LISTENING) {
-                        statusLabel = "Memproses suara…"
-                    }
+                    if (stage == AssistantStage.LISTENING) statusHint = "Memproses suara…"
                 }
 
                 override fun onError(error: Int) {
                     if (stage == AssistantStage.LISTENING) {
                         stage = AssistantStage.IDLE
-                        statusLabel = when (error) {
+                        statusHint = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Tidak ada suara terdeteksi"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Izinkan mikrofon untuk perintah suara"
-                            else -> "Ketuk mikrofon untuk mencoba lagi"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Izinkan mic untuk suara"
+                            else -> "Ketuk mic untuk bicara"
                         }
                     }
                 }
@@ -360,7 +355,7 @@ private fun MelAssistantOverlaySheet(
                         executeCommand(spoken)
                     } else {
                         stage = AssistantStage.IDLE
-                        statusLabel = "Ketuk mikrofon untuk mencoba lagi"
+                        statusHint = "Tanya atau perintah MelAI…"
                     }
                 }
 
@@ -384,8 +379,8 @@ private fun MelAssistantOverlaySheet(
     }
 
     LaunchedEffect(Unit) {
-        sheetVisible = true
-        delay(120L)
+        overlayVisible = true
+        delay(100L)
         if (initialPrompt.isNotBlank()) {
             executeCommand(initialPrompt)
         } else if (!previewMode) {
@@ -406,30 +401,31 @@ private fun MelAssistantOverlaySheet(
         else -> BlobMood.IDLE
     }
 
-    val infinite = rememberInfiniteTransition(label = "assistantMicPulse")
-    val micPulse by infinite.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "pillMicPulse")
+    val micScale by infinite.animateFloat(
         initialValue = 1f,
-        targetValue = 1.14f,
+        targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
-            animation = tween(680, easing = FastOutSlowInEasing),
+            animation = tween(620, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "micPulseScale"
+        label = "pillMicPulseScale"
     )
 
+    val hasResponseCard = responseText.isNotBlank() || errorMessage.isNotBlank() || actionSuccessBadge != null
     val quickChips = remember {
         listOf(
             "Buka YouTube",
             "Buka Mobile Legends",
             "Alarm 06:00",
-            "Bikin caption IG singkat"
+            "Caption IG"
         )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.24f))
+            .background(Color.Black.copy(alpha = if (colors.isDark) 0.24f else 0.10f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -438,197 +434,122 @@ private fun MelAssistantOverlaySheet(
         contentAlignment = Alignment.BottomCenter
     ) {
         AnimatedVisibility(
-            visible = sheetVisible,
+            visible = overlayVisible,
             enter = fadeIn(tween(180)) + slideInVertically(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 ),
                 initialOffsetY = { it / 2 }
-            )
+            ),
+            exit = fadeOut(tween(140)) + slideOutVertically(targetOffsetY = { it / 2 })
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {} // consume tap inside sheet
-                    )
+                        onClick = {}
+                    ),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                FluidGlassCard(
-                    cornerRadius = 30.dp,
-                    shadowElevation = 18.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mel_assistant_overlay_sheet")
+                // Floating response card (only expands when MelAI answers or runs an action)
+                AnimatedVisibility(
+                    visible = hasResponseCard,
+                    enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 3 }),
+                    exit = fadeOut(tween(120))
                 ) {
-                    Column(
+                    FluidGlassCard(
+                        cornerRadius = 24.dp,
+                        shadowElevation = 16.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = if (colors.isDark) {
-                                        listOf(
-                                            Color(0xFF1A1D28).copy(alpha = 0.88f),
-                                            Color(0xFF11131B).copy(alpha = 0.94f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.86f),
-                                            Color(0xFFF3F6FC).copy(alpha = 0.92f)
-                                        )
-                                    }
-                                )
-                            )
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .heightIn(max = 240.dp)
                     ) {
-                        // Top Ambient Accent Handle
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(38.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
+                                .fillMaxWidth()
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(MelCyan, MelViolet, MelPink)
+                                    Brush.verticalGradient(
+                                        colors = if (colors.isDark) {
+                                            listOf(
+                                                Color(0xFF1A1D28).copy(alpha = 0.90f),
+                                                Color(0xFF11131B).copy(alpha = 0.94f)
+                                            )
+                                        } else {
+                                            listOf(
+                                                Color.White.copy(alpha = 0.90f),
+                                                Color(0xFFF3F6FC).copy(alpha = 0.94f)
+                                            )
+                                        }
                                     )
                                 )
-                        )
-
-                        // Header with animated MelBlob + status + close
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            MelBlobCanvas(
-                                mood = blobMood,
-                                isAgentMode = stage == AssistantStage.THINKING,
-                                isDarkMode = colors.isDark,
-                                size = 56.dp,
-                                onClick = {
-                                    if (MelAssistantHelper.hasRecordAudioPermission(context)) {
-                                        startVoiceListening()
-                                    } else {
-                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            if (lastUserQuery.isNotBlank()) {
                                 Text(
-                                    text = "Asisten MelAI",
+                                    text = lastUserQuery,
                                     fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = statusLabel,
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.5.sp,
-                                    color = when (stage) {
-                                        AssistantStage.LISTENING -> AgentCyan
-                                        AssistantStage.THINKING -> MelViolet
-                                        AssistantStage.ERROR -> colors.danger
-                                        else -> colors.textSecondary
-                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = colors.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            FluidGlassCircleButton(
-                                onClick = onDismiss,
-                                visualSize = 36.dp,
-                                modifier = Modifier.testTag("assistant_close_button")
-                            ) {
-                                Icon(
-                                    imageVector = MelIcons.Close,
-                                    contentDescription = "Tutup Asisten MelAI",
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        // Last query bubble
-                        if (lastUserQuery.isNotBlank()) {
-                            FluidGlassPill(modifier = Modifier.align(Alignment.End)) {
-                                Text(
-                                    text = lastUserQuery,
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = colors.textPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-
-                        // Action badge or AI response area
-                        if (responseText.isNotBlank() || errorMessage.isNotBlank() || actionSuccessBadge != null) {
-                            FluidGlassCard(
-                                cornerRadius = 20.dp,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (actionSuccessBadge != null) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = MelIcons.Sparkle,
-                                                contentDescription = null,
-                                                tint = MelCyan,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Text(
-                                                text = actionSuccessBadge.orEmpty(),
-                                                fontFamily = PlusJakartaSansFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.5.sp,
-                                                color = MelCyan
-                                            )
-                                        }
-                                    }
-                                    if (errorMessage.isNotBlank()) {
+                                if (actionSuccessBadge != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = MelIcons.Sparkle,
+                                            contentDescription = null,
+                                            tint = MelCyan,
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                         Text(
-                                            text = errorMessage,
+                                            text = actionSuccessBadge.orEmpty(),
                                             fontFamily = PlusJakartaSansFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 13.sp,
-                                            color = colors.danger
-                                        )
-                                    } else if (responseText.isNotBlank()) {
-                                        MarkdownText(
-                                            markdown = responseText,
-                                            isStreaming = stage == AssistantStage.THINKING,
-                                            onCopyCode = { code ->
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cm.setPrimaryClip(ClipData.newPlainText("Kode", code))
-                                                Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
-                                            },
-                                            onPreviewCode = { _, _ -> onOpenMainApp() }
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = MelCyan
                                         )
                                     }
+                                }
+                                if (errorMessage.isNotBlank()) {
+                                    Text(
+                                        text = errorMessage,
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        color = colors.danger
+                                    )
+                                } else if (responseText.isNotBlank()) {
+                                    MarkdownText(
+                                        markdown = responseText,
+                                        isStreaming = stage == AssistantStage.THINKING,
+                                        onCopyCode = { code ->
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("Kode", code))
+                                            Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onPreviewCode = { _, _ -> onOpenMainApp() }
+                                    )
                                 }
                             }
 
@@ -649,9 +570,9 @@ private fun MelAssistantOverlaySheet(
                                             text = "Salin",
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.5.sp,
+                                            fontSize = 12.sp,
                                             color = colors.textPrimary,
-                                            modifier = Modifier.padding(vertical = 9.dp)
+                                            modifier = Modifier.padding(vertical = 8.dp)
                                         )
                                     }
                                     FluidGlassPill(
@@ -662,149 +583,210 @@ private fun MelAssistantOverlaySheet(
                                             text = "Kirim WA",
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.5.sp,
-                                            color = colors.textPrimary,
-                                            modifier = Modifier.padding(vertical = 9.dp)
-                                        )
-                                    }
-                                    FluidGlassPill(
-                                        selected = true,
-                                        onClick = onOpenMainApp,
-                                        modifier = Modifier.weight(1.1f)
-                                    ) {
-                                        Text(
-                                            text = "Buka Mel AI",
-                                            fontFamily = PlusJakartaSansFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.5.sp,
-                                            color = colors.textPrimary,
-                                            modifier = Modifier.padding(vertical = 9.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            // Quick command chips when idle/listening
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                quickChips.forEach { chip ->
-                                    FluidGlassPill(
-                                        onClick = { executeCommand(chip) }
-                                    ) {
-                                        Text(
-                                            text = chip,
-                                            fontFamily = PlusJakartaSansFontFamily,
-                                            fontWeight = FontWeight.Medium,
                                             fontSize = 12.sp,
                                             color = colors.textPrimary,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+                                            modifier = Modifier.padding(vertical = 8.dp)
                                         )
                                     }
                                 }
                             }
                         }
+                    }
+                }
 
-                        // 3D Top-Arch Input Bar + Pulsing Mic / Send Button
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fluidGlassInputBar(
-                                    cornerRadiusDp = 28.dp,
-                                    focused = inputText.isNotEmpty() || stage == AssistantStage.LISTENING
-                                )
-                                .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 10.dp)
-                            ) {
-                                if (inputText.isEmpty()) {
+                // Compact top utility row: quick chips on left + Fullscreen & Close (X) Fluid Glass circles on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (!hasResponseCard) {
+                            quickChips.forEach { chip ->
+                                FluidGlassPill(
+                                    frostedOverlay = true,
+                                    onClick = { executeCommand(chip) }
+                                ) {
                                     Text(
-                                        text = if (stage == AssistantStage.LISTENING) {
-                                            "Ucapkan \"Buka Mobile Legends\"…"
-                                        } else {
-                                            "Tanya atau perintah MelAI…"
-                                        },
+                                        text = chip,
                                         fontFamily = PlusJakartaSansFontFamily,
-                                        fontSize = 13.5.sp,
-                                        color = colors.textMuted,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp,
+                                        color = colors.textPrimary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = inputText,
-                                    onValueChange = { inputText = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp,
-                                        color = colors.textPrimary
-                                    ),
-                                    cursorBrush = SolidColor(MelCyan),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = {
-                                        if (inputText.isNotBlank()) executeCommand(inputText)
-                                    }),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("assistant_input_field")
-                                )
-                            }
-
-                            if (inputText.isNotBlank()) {
-                                FluidGlassCircleButton(
-                                    onClick = { executeCommand(inputText) },
-                                    visualSize = 38.dp,
-                                    selected = true,
-                                    modifier = Modifier.testTag("assistant_send_button")
-                                ) {
-                                    Icon(
-                                        imageVector = MelIcons.SendPlane,
-                                        contentDescription = "Kirim perintah",
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else {
-                                FluidGlassCircleButton(
-                                    onClick = {
-                                        if (stage == AssistantStage.LISTENING) {
-                                            runCatching { recognizer?.stopListening() }
-                                            stage = AssistantStage.IDLE
-                                            statusLabel = "Ketuk mikrofon untuk bicara"
-                                        } else if (MelAssistantHelper.hasRecordAudioPermission(context)) {
-                                            startVoiceListening()
-                                        } else {
-                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        }
-                                    },
-                                    visualSize = 40.dp,
-                                    selected = stage == AssistantStage.LISTENING,
-                                    modifier = Modifier
-                                        .scale(if (stage == AssistantStage.LISTENING) micPulse else 1f)
-                                        .testTag("assistant_mic_button")
-                                ) {
-                                    Icon(
-                                        imageVector = MelIcons.Mic,
-                                        contentDescription = "Perintah suara Asisten MelAI",
-                                        tint = if (stage == AssistantStage.LISTENING) AgentCyan else colors.textPrimary,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Spacer(Modifier.height(1.dp))
+                    // Fullscreen / Expand to Mel AI app
+                    FluidGlassCircleButton(
+                        onClick = onOpenMainApp,
+                        visualSize = 38.dp,
+                        modifier = Modifier.testTag("assistant_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = MelIcons.Expand,
+                            contentDescription = "Buka Mel AI layar penuh",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    // Close (X) Fluid Glass button
+                    FluidGlassCircleButton(
+                        onClick = onDismiss,
+                        visualSize = 38.dp,
+                        modifier = Modifier.testTag("assistant_close_button")
+                    ) {
+                        Icon(
+                            imageVector = MelIcons.Close,
+                            contentDescription = "Tutup Asisten MelAI",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+
+                // Google/Gemini-inspired floating Fluid Liquid Glass Input Pill
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fluidGlass(
+                            shape = CircleShape,
+                            selected = stage == AssistantStage.LISTENING || inputText.isNotEmpty(),
+                            frostedOverlay = true,
+                            cornerRadiusDp = 999.dp
+                        )
+                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                        .testTag("mel_assistant_overlay_sheet"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Left: Animated MelBlob logo (in the exact Google "G" / Gemini slot)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                if (MelAssistantHelper.hasRecordAudioPermission(context)) {
+                                    startVoiceListening()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MelMiniBlobAvatar(
+                            mood = blobMood,
+                            isAgentMode = stage == AssistantStage.THINKING || stage == AssistantStage.LISTENING,
+                            showThinkingHalo = stage == AssistantStage.THINKING,
+                            size = 30.dp
+                        )
+                    }
+
+                    // Center: Input / live transcript
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 12.dp)
+                    ) {
+                        if (inputText.isEmpty()) {
+                            Text(
+                                text = statusHint,
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                color = when (stage) {
+                                    AssistantStage.LISTENING -> AgentCyan
+                                    AssistantStage.THINKING -> MelViolet
+                                    AssistantStage.ERROR -> colors.danger
+                                    else -> colors.textMuted
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(MelCyan),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = {
+                                if (inputText.isNotBlank()) executeCommand(inputText)
+                            }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("assistant_input_field")
+                        )
+                    }
+
+                    // Right: Mic button + Send button side by side
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        FluidGlassCircleButton(
+                            onClick = {
+                                if (stage == AssistantStage.LISTENING) {
+                                    runCatching { recognizer?.stopListening() }
+                                    stage = AssistantStage.IDLE
+                                    statusHint = "Tanya atau perintah MelAI…"
+                                } else if (MelAssistantHelper.hasRecordAudioPermission(context)) {
+                                    startVoiceListening()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            visualSize = 36.dp,
+                            selected = stage == AssistantStage.LISTENING,
+                            modifier = Modifier
+                                .scale(if (stage == AssistantStage.LISTENING) micScale else 1f)
+                                .testTag("assistant_mic_button")
+                        ) {
+                            Icon(
+                                imageVector = MelIcons.Mic,
+                                contentDescription = "Perintah suara",
+                                tint = if (stage == AssistantStage.LISTENING) AgentCyan else colors.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        FluidGlassCircleButton(
+                            onClick = {
+                                if (inputText.isNotBlank()) {
+                                    executeCommand(inputText)
+                                } else if (MelAssistantHelper.hasRecordAudioPermission(context)) {
+                                    startVoiceListening()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            visualSize = 36.dp,
+                            selected = inputText.isNotBlank(),
+                            modifier = Modifier.testTag("assistant_send_button")
+                        ) {
+                            Icon(
+                                imageVector = MelIcons.SendPlane,
+                                contentDescription = "Kirim perintah",
+                                tint = if (inputText.isNotBlank()) MelCyan else colors.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }

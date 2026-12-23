@@ -442,7 +442,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = "Tips: Di HP Samsung, Xiaomi, atau Oppo, pastikan opsi \"Tahan tombol daya untuk asisten\" aktif di pengaturan tombol HP. Panggilan suara tanpa menekan tombol saat layar mati dibatasi hardware khusus asisten bawaan pabrik.",
+                                            text = "Penting untuk Samsung / HP baru: jika tahan tombol Home masih membuka Google, matikan fitur \"Lingkari untuk Telusuri\" (Circle to Search) di Pengaturan HP → Tampilan → Bilah navigasi, lalu atur tombol Power/Samping ke Aplikasi asisten digital.",
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 11.5.sp,

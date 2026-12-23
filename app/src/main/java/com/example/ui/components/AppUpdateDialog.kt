@@ -71,19 +71,20 @@ fun AppUpdateDialog(
     val hasUpdate = latestRelease != null && latestRelease.versionCode > installedVersionCode
     var showDevEditor by remember { mutableStateOf(isDevAccount && latestRelease == null) }
 
-    var draftVersionCode by remember(latestRelease) {
-        mutableStateOf(
-            ((latestRelease?.versionCode ?: installedVersionCode) + 1L).toString()
-        )
+    var showCustomUrl by remember { mutableStateOf(false) }
+
+    val suggestedBuild = maxOf(installedVersionCode, latestRelease?.versionCode ?: 0L) + 1L
+    var draftVersionCode by remember(latestRelease, installedVersionCode) {
+        mutableStateOf(suggestedBuild.toString())
     }
-    var draftVersionName by remember(latestRelease) {
-        mutableStateOf(
-            latestRelease?.versionName?.ifBlank { "1.0.${installedVersionCode + 1L}" }
-                ?: "1.0.${installedVersionCode + 1L}"
-        )
+    var draftVersionName by remember(latestRelease, installedVersionCode) {
+        mutableStateOf("1.0.$suggestedBuild")
     }
     var draftUrl by remember(latestRelease) {
-        mutableStateOf(latestRelease?.downloadUrl.orEmpty())
+        mutableStateOf(
+            latestRelease?.downloadUrl?.trim()?.takeIf { it.startsWith("https://") }
+                ?: com.example.core.AppUpdateManager.DEFAULT_RELEASE_APK_URL
+        )
     }
     var draftChangelog by remember(latestRelease) {
         mutableStateOf(latestRelease?.changelog.orEmpty())
@@ -419,28 +420,47 @@ fun AppUpdateDialog(
                                 )
                             }
                             OutlinedTextField(
-                                value = draftUrl,
-                                onValueChange = { draftUrl = it.take(500) },
-                                label = { Text("Link Direct APK (https://...)", fontSize = 11.5.sp) },
-                                placeholder = {
-                                    Text(
-                                        "https://github.com/user/repo/releases/latest/download/app-release.apk",
-                                        fontSize = 11.sp
-                                    )
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
                                 value = draftChangelog,
                                 onValueChange = { draftChangelog = it.take(1000) },
-                                label = { Text("Catatan Pembaruan", fontSize = 11.5.sp) },
-                                minLines = 2,
-                                maxLines = 4,
+                                label = { Text("Deskripsi / Catatan Pembaruan", fontSize = 11.5.sp) },
+                                minLines = 3,
+                                maxLines = 6,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Text(
+                                text = "Link APK GitHub terhubung otomatis di latar belakang.",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = MelCyan,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                            FluidGlassPill(
+                                onClick = { showCustomUrl = !showCustomUrl },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dev_release_toggle_url")
+                            ) {
+                                Text(
+                                    text = if (showCustomUrl) "Tutup Pengaturan Link" else "Ubah Link APK (Opsional)",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.5.sp,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(vertical = 7.dp)
+                                )
+                            }
+                            AnimatedVisibility(visible = showCustomUrl) {
+                                OutlinedTextField(
+                                    value = draftUrl,
+                                    onValueChange = { draftUrl = it.take(500) },
+                                    label = { Text("Link Direct APK (https://...)", fontSize = 11.5.sp) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -457,9 +477,12 @@ fun AppUpdateDialog(
                                     color = colors.textSecondary
                                 )
                             }
+                            val resolvedUrl = draftUrl.trim().ifBlank {
+                                com.example.core.AppUpdateManager.DEFAULT_RELEASE_APK_URL
+                            }
                             val canPublish = draftVersionCode.toLongOrNull() != null &&
                                 draftVersionName.isNotBlank() &&
-                                draftUrl.trim().startsWith("https://") &&
+                                resolvedUrl.startsWith("https://") &&
                                 !isPublishingRelease
                             FluidGlassPill(
                                 selected = canPublish,
@@ -468,7 +491,7 @@ fun AppUpdateDialog(
                                         onPublishRelease(
                                             draftVersionCode.toLong(),
                                             draftVersionName.trim(),
-                                            draftUrl.trim(),
+                                            resolvedUrl,
                                             draftChangelog.trim(),
                                             draftMandatory
                                         )
@@ -479,7 +502,7 @@ fun AppUpdateDialog(
                                     .testTag("dev_release_publish_button")
                             ) {
                                 Text(
-                                    text = if (isPublishingRelease) "Menerbitkan…" else "Terbitkan Pembaruan",
+                                    text = if (isPublishingRelease) "Meluncurkan…" else "Luncurkan Pembaruan",
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,

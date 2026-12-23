@@ -56,6 +56,8 @@ sealed interface AppUpdateDownloadState {
 }
 
 object AppUpdateManager {
+    const val DEFAULT_RELEASE_APK_URL =
+        "https://github.com/faizclavellyn-netizen/mel-ai/releases/latest/download/app-release.apk"
     private const val COLLECTION_APP_META = "appMeta"
     private const val DOC_LATEST_RELEASE = "latestRelease"
     private const val MIN_VALID_APK_BYTES = 500_000L // ~500 KB safety floor to reject HTML error pages
@@ -120,7 +122,7 @@ object AppUpdateManager {
             if (!isDevAccountEmail(user.email, user.isEmailVerified)) {
                 return Result.failure(IllegalStateException("Hanya akun DEV owner yang dapat menerbitkan pembaruan."))
             }
-            val safeUrl = downloadUrl.trim()
+            val safeUrl = downloadUrl.trim().ifBlank { DEFAULT_RELEASE_APK_URL }
             if (!safeUrl.startsWith("https://") || safeUrl.length < 10 || safeUrl.length > 500) {
                 return Result.failure(IllegalArgumentException("URL unduhan APK wajib diawali https:// dan valid."))
             }
