@@ -88,6 +88,11 @@ object MelAssistantActionExecutor {
             action = Settings.ACTION_WIRELESS_SETTINGS
         ),
         SettingsShortcut(
+            label = "Opsi Pengembang",
+            keywords = listOf("pengembang", "opsi pengembang", "developer", "developer options", "usb debugging"),
+            action = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+        ),
+        SettingsShortcut(
             label = "Tentang Ponsel",
             keywords = listOf("tentang ponsel", "tentang hp", "info hp", "about phone"),
             action = Settings.ACTION_DEVICE_INFO_SETTINGS

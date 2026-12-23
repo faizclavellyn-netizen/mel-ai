@@ -111,7 +111,7 @@ class MelAccessibilityAgentService : AccessibilityService() {
         }
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString().orEmpty()
-        if (isBlockedSensitivePackage(pkg)) {
+        if (isBlockedSensitivePackage(pkg) || isDangerousScreen(root)) {
             cancelCurrentTask()
             return
         }
@@ -274,9 +274,35 @@ class MelAccessibilityAgentService : AccessibilityService() {
         return BLOCKED_PACKAGE_KEYWORDS.any { lower.contains(it) }
     }
 
+    private fun isDangerousScreen(root: AccessibilityNodeInfo): Boolean {
+        val texts = StringBuilder()
+        collectVisibleText(root, texts, maxNodes = 80)
+        val screenBlob = texts.toString().lowercase(Locale.ROOT)
+        return DANGEROUS_SCREEN_PHRASES.any { screenBlob.contains(it) }
+    }
+
+    private fun collectVisibleText(node: AccessibilityNodeInfo, out: StringBuilder, maxNodes: Int, visited: IntArray = intArrayOf(0)) {
+        if (visited[0] >= maxNodes) return
+        visited[0]++
+        node.text?.let {
+            out.append(it)
+            out.append(' ')
+        }
+        node.contentDescription?.let {
+            out.append(it)
+            out.append(' ')
+        }
+        for (i in 0 until node.childCount) {
+            if (visited[0] >= maxNodes) return
+            val child = node.getChild(i) ?: continue
+            collectVisibleText(child, out, maxNodes, visited)
+        }
+    }
+
     private fun isDangerousActionText(text: String): Boolean {
-        val lower = text.lowercase(Locale.ROOT)
-        return DANGEROUS_TEXT_KEYWORDS.any { lower.contains(it) }
+        val lower = text.lowercase(Locale.ROOT).trim()
+        if (lower.isEmpty()) return false
+        return DANGEROUS_TEXT_REGEX.containsMatchIn(lower)
     }
 
     companion object {
@@ -317,18 +343,31 @@ class MelAccessibilityAgentService : AccessibilityService() {
             "vending"
         )
 
-        private val DANGEROUS_TEXT_KEYWORDS = listOf(
-            "hapus",
-            "delete",
+        private val DANGEROUS_SCREEN_PHRASES = listOf(
+            "reset pabrik",
+            "setelan pabrik",
+            "factory reset",
+            "factory data reset",
+            "erase all data",
+            "hapus semua data",
+            "hapus semua",
+            "reset jaringan",
+            "reset pengaturan",
+            "reset semua",
+            "hapus akun",
+            "delete account",
+            "copot pemasangan",
             "uninstall",
-            "reset",
-            "bayar",
-            "pay",
-            "transfer",
-            "password",
-            "sandi",
-            "pin",
-            "format"
+            "konfirmasi pembayaran",
+            "masukkan sandi",
+            "enter password",
+            "verifikasi pin",
+            "enter pin"
+        )
+
+        private val DANGEROUS_TEXT_REGEX = Regex(
+            pattern = """\b(?:hapus|delete|erase|uninstall|copot|reset|setel\s+ulang|factory|pabrik|format|pulihkan|restore|recovery|pemulihan|clear\s+data|force\s+stop|paksa\s+berhenti|bayar|pay|transfer|password|sandi|pin|ok|oke|ya|yes|confirm|konfirmasi|setuju|agree|lanjut(?:kan)?|continue|izinkan|allow)\b""",
+            option = RegexOption.IGNORE_CASE
         )
 
         fun isEnabled(context: Context): Boolean {
