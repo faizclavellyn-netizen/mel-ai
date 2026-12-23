@@ -101,6 +101,36 @@ class MelAiService {
         )
     }
 
+    private val assistantIntentModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 120
+                responseMimeType = "application/json"
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text(
+                    """
+Kamu adalah router niat (intent classifier) asisten HP Android berbahasa Indonesia.
+Pahami bahasa santai, singkatan, bahasa campuran, dan typo (misalnya: "bukain hospot", "layarnya silau banget", "nyalain blutut", "mau liat mode devloper", "geser bwah", "tlong balik").
+Kembalikan HANYA JSON satu baris tanpa teks lain:
+- Buka pengaturan: {"action":"open_settings","target":"<salah satu: tampilan|wifi|bluetooth|suara|baterai|lokasi|penyimpanan|aplikasi|notifikasi|hotspot|pengembang|tentang ponsel|pengaturan>"}
+- Nyalakan/matikan hotspot secara eksplisit: {"action":"toggle_hotspot","enable":true|false}
+- Jika user cuma bilang "buka hotspot"/"cari hotspot" tanpa minta nyalain/matiin, gunakan open_settings target "hotspot".
+- Buka aplikasi terpasang: {"action":"open_app","target":"<nama aplikasi bersih>"}
+- Geser layar: {"action":"scroll_down"} atau {"action":"scroll_up"}
+- Navigasi: {"action":"back"} atau {"action":"home"}
+- Klik teks di layar (jika user eksplisit menyuruh klik/pencet/ketuk): {"action":"click_text","target":"<teks>"}
+- Pertanyaan biasa / ngobrol / minta info / bukan perintah HP: {"action":"chat"}
+                    """.trimIndent()
+                )
+            }
+        )
+    }
+
     private fun primaryModelFor(appMode: AppMode, modelMode: MelModelMode): GenerativeModel =
         when (appMode) {
             AppMode.CHAT -> when (modelMode) {
@@ -257,6 +287,21 @@ class MelAiService {
         } catch (e: Exception) {
             Log.w(AI_TAG, "Auto-title fallback to prompt snippet", e)
             clean.take(40)
+        }
+    }
+
+    suspend fun classifyAssistantIntent(prompt: String): String? {
+        val clean = prompt.trim().take(240)
+        if (clean.isBlank()) return null
+        return try {
+            withTimeout(3_500L) {
+                assistantIntentModel.generateContent(clean).text?.trim()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(AI_TAG, "Intent classifier fallback to chat", e)
+            null
         }
     }
 

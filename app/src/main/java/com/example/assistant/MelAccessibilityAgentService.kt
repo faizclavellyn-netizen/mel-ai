@@ -11,6 +11,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 import java.util.Locale
 
 sealed interface MelAgentTask {
@@ -113,6 +114,12 @@ class MelAccessibilityAgentService : AccessibilityService() {
         val pkg = root.packageName?.toString().orEmpty()
         if (isBlockedSensitivePackage(pkg) || isDangerousScreen(root)) {
             cancelCurrentTask()
+            return
+        }
+
+        if (isConfirmationPopupScreen(root)) {
+            cancelCurrentTask()
+            notifyStoppedForConfirmation()
             return
         }
 
@@ -281,6 +288,72 @@ class MelAccessibilityAgentService : AccessibilityService() {
         return DANGEROUS_SCREEN_PHRASES.any { screenBlob.contains(it) }
     }
 
+    /**
+     * Stops Agent Mode whenever a confirmation popup / dialog appears (e.g. Batalkan / OK /
+     * Izinkan / Aktifkan / Nonaktifkan / Blokir / Tolak) so MelAI leaves the choice to the user.
+     */
+    private fun isConfirmationPopupScreen(root: AccessibilityNodeInfo): Boolean {
+        val buttonLabels = mutableListOf<String>()
+        val hasDialogClass = booleanArrayOf(false)
+        inspectPopupCandidates(root, buttonLabels, hasDialogClass, maxNodes = 90)
+        if (buttonLabels.isEmpty()) return false
+
+        val confirmHits = buttonLabels.count { POPUP_ACTION_BUTTON_REGEX.containsMatchIn(it) }
+        val cancelHits = buttonLabels.count { POPUP_CANCEL_BUTTON_REGEX.containsMatchIn(it) }
+
+        return (hasDialogClass[0] && (confirmHits >= 1 || cancelHits >= 1)) ||
+            (cancelHits >= 1 && confirmHits >= 1) ||
+            confirmHits >= 2
+    }
+
+    private fun inspectPopupCandidates(
+        node: AccessibilityNodeInfo,
+        outButtons: MutableList<String>,
+        hasDialogClass: BooleanArray,
+        maxNodes: Int,
+        visited: IntArray = intArrayOf(0)
+    ) {
+        if (visited[0] >= maxNodes) return
+        visited[0]++
+
+        val cls = node.className?.toString().orEmpty()
+        if (cls.contains("AlertDialog", ignoreCase = true) ||
+            cls.contains("Dialog", ignoreCase = true)
+        ) {
+            hasDialogClass[0] = true
+        }
+
+        val isButtonLike = cls.contains("Button", ignoreCase = true) ||
+            (node.isClickable && node.childCount == 0)
+        if (isButtonLike) {
+            val label = (node.text?.toString() ?: node.contentDescription?.toString())
+                .orEmpty()
+                .lowercase(Locale.ROOT)
+                .trim()
+            if (label.length in 1..28) {
+                outButtons.add(label)
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            if (visited[0] >= maxNodes) return
+            val child = node.getChild(i) ?: continue
+            inspectPopupCandidates(child, outButtons, hasDialogClass, maxNodes, visited)
+        }
+    }
+
+    private fun notifyStoppedForConfirmation() {
+        handler.post {
+            runCatching {
+                Toast.makeText(
+                    applicationContext,
+                    "MelAI berhenti di popup konfirmasi — silakan pilih sendiri.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     private fun collectVisibleText(node: AccessibilityNodeInfo, out: StringBuilder, maxNodes: Int, visited: IntArray = intArrayOf(0)) {
         if (visited[0] >= maxNodes) return
         visited[0]++
@@ -365,8 +438,18 @@ class MelAccessibilityAgentService : AccessibilityService() {
             "enter pin"
         )
 
+        private val POPUP_CANCEL_BUTTON_REGEX = Regex(
+            pattern = """\b(?:batal(?:kan)?|cancel|tolak|deny|jangan(?:\s+izinkan)?|don'?t\s+allow|nanti|later|tidak|no)\b""",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val POPUP_ACTION_BUTTON_REGEX = Regex(
+            pattern = """\b(?:ok|oke|ya|yes|izinkan|allow|permit|aktifkan|enable|nonaktifkan|disable|blokir|block|setuju|agree|konfirmasi|confirm|lanjut(?:kan)?|continue|hapus|delete|erase|reset|copot|uninstall|simpan|save|terapkan|apply|paksa\s+berhenti|force\s+stop)\b""",
+            option = RegexOption.IGNORE_CASE
+        )
+
         private val DANGEROUS_TEXT_REGEX = Regex(
-            pattern = """\b(?:hapus|delete|erase|uninstall|copot|reset|setel\s+ulang|factory|pabrik|format|pulihkan|restore|recovery|pemulihan|clear\s+data|force\s+stop|paksa\s+berhenti|bayar|pay|transfer|password|sandi|pin|ok|oke|ya|yes|confirm|konfirmasi|setuju|agree|lanjut(?:kan)?|continue|izinkan|allow)\b""",
+            pattern = """\b(?:hapus|delete|erase|uninstall|copot|reset|setel\s+ulang|factory|pabrik|format|pulihkan|restore|recovery|pemulihan|clear\s+data|force\s+stop|paksa\s+berhenti|bayar|pay|transfer|password|sandi|pin|ok|oke|ya|yes|batal(?:kan)?|cancel|tolak|deny|confirm|konfirmasi|setuju|agree|lanjut(?:kan)?|continue|izinkan|allow|permit|aktifkan|enable|nonaktifkan|disable|blokir|block|simpan|terapkan)\b""",
             option = RegexOption.IGNORE_CASE
         )
 

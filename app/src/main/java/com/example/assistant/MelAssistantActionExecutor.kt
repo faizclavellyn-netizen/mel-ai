@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
+import org.json.JSONObject
 import java.util.Locale
 
 data class InstalledAppMatch(
@@ -170,14 +171,16 @@ object MelAssistantActionExecutor {
     fun tryExecute(context: Context, rawInput: String): AssistantActionResult {
         val cleaned = stripWakePhrase(rawInput)
         if (cleaned.isBlank()) return AssistantActionResult.NeedsAi(rawInput)
-        val lower = cleaned.lowercase(Locale.ROOT)
+        val normalizedCasual = normalizeCasualAndTypos(cleaned)
+        val lower = normalizedCasual.lowercase(Locale.ROOT)
 
-        // 1. Hotspot toggle command (Intent-first into Wireless/Hotspot + optional Accessibility auto-tap)
-        val wantsHotspotOn = lower.contains("hotspot") && (
+        // 1. Hotspot commands (Intent-first; only flip switch if user explicitly asked on/off)
+        val mentionsHotspot = lower.contains("hotspot") || lower.contains("tethering") || lower.contains("penambatan")
+        val wantsHotspotOn = mentionsHotspot && (
             lower.contains("hidup") || lower.contains("nyala") || lower.contains("aktif") || lower.contains("turn on")
             )
-        val wantsHotspotOff = lower.contains("hotspot") && (
-            lower.contains("mati") || lower.contains("nonaktif") || lower.contains("tutup") || lower.contains("turn off")
+        val wantsHotspotOff = mentionsHotspot && (
+            lower.contains("mati") || lower.contains("nonaktif") || lower.contains("turn off")
             )
         if (wantsHotspotOn || wantsHotspotOff) {
             val enable = wantsHotspotOn
@@ -186,9 +189,14 @@ object MelAssistantActionExecutor {
             if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
                 agent.startTask(MelAgentTask.ToggleHotspot(enable = enable))
                 return AssistantActionResult.AgentTaskDispatched(
-                    if (enable) "Membuka & menyalakan Hotspot…" else "Membuka & mematikan Hotspot…"
+                    if (enable) "Membuka & menyiapkan sakelar Hotspot (berhenti jika ada popup konfirmasi)…"
+                    else "Membuka & menyiapkan Hotspot untuk dimatikan (berhenti jika ada popup konfirmasi)…"
                 )
             }
+            return AssistantActionResult.SettingsOpened("Pengaturan Jaringan & Hotspot")
+        }
+        if (mentionsHotspot && (lower.contains("buka") || lower.contains("cari") || lower.contains("lihat") || lower.contains("cek"))) {
+            openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS)
             return AssistantActionResult.SettingsOpened("Pengaturan Jaringan & Hotspot")
         }
 
@@ -380,6 +388,138 @@ object MelAssistantActionExecutor {
         }
 
         return AssistantActionResult.NeedsAi(cleaned)
+    }
+
+    /**
+     * Safely maps a structured JSON intent returned by Gemini into predefined Android actions.
+     * Any unrecognized action or "chat" returns null so the caller streams a normal AI reply.
+     */
+    fun tryExecuteAiIntent(context: Context, jsonText: String): AssistantActionResult? {
+        val parsed = runCatching {
+            val start = jsonText.indexOf('{')
+            val end = jsonText.lastIndexOf('}')
+            if (start < 0 || end <= start) return null
+            JSONObject(jsonText.substring(start, end + 1))
+        }.getOrNull() ?: return null
+
+        val action = parsed.optString("action").trim().lowercase(Locale.ROOT)
+        val target = parsed.optString("target").trim()
+
+        return when (action) {
+            "open_settings" -> {
+                val normTarget = normalizeCasualAndTypos(target).lowercase(Locale.ROOT)
+                val shortcut = SETTINGS_SHORTCUTS.firstOrNull { s ->
+                    s.keywords.any { kw -> normTarget.contains(kw) || kw.contains(normTarget) && normTarget.length >= 3 }
+                }
+                if (shortcut != null && openSettingsAction(context, shortcut.action)) {
+                    AssistantActionResult.SettingsOpened(shortcut.label)
+                } else if (openSettingsAction(context, Settings.ACTION_SETTINGS)) {
+                    AssistantActionResult.SettingsOpened("Pengaturan")
+                } else {
+                    null
+                }
+            }
+
+            "toggle_hotspot" -> {
+                val enable = parsed.optBoolean("enable", true)
+                openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS)
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.ToggleHotspot(enable = enable))
+                    AssistantActionResult.AgentTaskDispatched(
+                        if (enable) "Membuka & menyiapkan sakelar Hotspot (berhenti jika ada popup konfirmasi)…"
+                        else "Membuka & menyiapkan Hotspot untuk dimatikan (berhenti jika ada popup konfirmasi)…"
+                    )
+                } else {
+                    AssistantActionResult.SettingsOpened("Pengaturan Jaringan & Hotspot")
+                }
+            }
+
+            "open_app" -> {
+                if (target.isBlank()) return null
+                val appMatch = findInstalledApp(context, target) ?: return AssistantActionResult.AppNotFound(target)
+                if (runCatching { context.startActivity(appMatch.launchIntent) }.isSuccess) {
+                    AssistantActionResult.AppLaunched(appMatch.label, appMatch.packageName)
+                } else {
+                    null
+                }
+            }
+
+            "scroll_down" -> {
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.ScrollDown)
+                    AssistantActionResult.AgentTaskDispatched("Menggeser layar ke bawah…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Geser layar otomatis")
+                }
+            }
+
+            "scroll_up" -> {
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.ScrollUp)
+                    AssistantActionResult.AgentTaskDispatched("Menggeser layar ke atas…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Geser layar otomatis")
+                }
+            }
+
+            "back" -> {
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.NavigateBack)
+                    AssistantActionResult.AgentTaskDispatched("Menekan tombol Kembali…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Navigasi kembali otomatis")
+                }
+            }
+
+            "home" -> {
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.NavigateHome)
+                    AssistantActionResult.AgentTaskDispatched("Kembali ke layar utama…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Navigasi layar utama")
+                }
+            }
+
+            "click_text" -> {
+                if (target.isBlank() || target.length > 40) return null
+                val agent = MelAccessibilityAgentService.instance
+                if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.ClickByText(target))
+                    AssistantActionResult.AgentTaskDispatched("Mencari \"$target\" (otomatis berhenti pada tombol/popup konfirmasi)…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Mencari \"$target\"")
+                }
+            }
+
+            else -> null
+        }
+    }
+
+    private fun normalizeCasualAndTypos(raw: String): String {
+        var text = raw.lowercase(Locale.ROOT)
+        val replacements = listOf(
+            Regex("""\b(?:hospot|hotspod|hotspt|hspot|hotpot|hotspost|hostpot)\b""") to "hotspot",
+            Regex("""\b(?:wi\s+fi|wipi|waifi|wfi)\b""") to "wifi",
+            Regex("""\b(?:blutut|bluetoth|blututh|bluethooth|bluth)\b""") to "bluetooth",
+            Regex("""\b(?:pengambang|devloper|deploper|developr|opsidev|dev\s*option(?:s)?)\b""") to "pengembang",
+            Regex("""\b(?:tampian|tmpilan|kcerahan|cerahan)\b""") to "tampilan",
+            Regex("""\b(?:batrai|batre|batery|batrei)\b""") to "baterai",
+            Regex("""\b(?:penyimpnan|pympanan|storag)\b""") to "penyimpanan",
+            Regex("""\b(?:bukain|bukanin|bukak|bukakin|openin|tolong\s+buka)\b""") to "buka",
+            Regex("""\b(?:nyalain|hidupin|aktifin|idupin|nyalakanlah)\b""") to "nyalakan",
+            Regex("""\b(?:matiin|nonaktifin|matikanlah)\b""") to "matikan",
+            Regex("""\b(?:carin|cariin|carikanlah)\b""") to "carikan",
+            Regex("""\b(?:pengtran|pgaturan|seting(?:an)?|stelan)\b""") to "pengaturan"
+        )
+        for ((pattern, replacement) in replacements) {
+            text = pattern.replace(text, replacement)
+        }
+        return text.trim()
     }
 
     private fun openSettingsAction(context: Context, action: String): Boolean {

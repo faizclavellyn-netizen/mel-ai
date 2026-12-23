@@ -264,17 +264,8 @@ private fun MelAssistantExperience(
         }
     }
 
-    fun executeCommand(rawPrompt: String) {
-        val clean = rawPrompt.trim()
-        if (clean.isEmpty()) return
-        if (flowPhase != AssistantFlowPhase.ACTIVE) {
-            flowPhase = AssistantFlowPhase.ACTIVE
-        }
-        inputText = ""
-        turns.add(AssistantChatTurn(isUser = true, text = clean))
-        scrollToLatest()
-
-        when (val action = MelAssistantActionExecutor.tryExecute(context, clean)) {
+    fun handleResolvedAction(action: AssistantActionResult, allowAiIntentFallback: Boolean) {
+        when (action) {
             is AssistantActionResult.AppLaunched -> {
                 voiceStage = AssistantVoiceStage.IDLE
                 statusHint = "Membuka ${action.appName}…"
@@ -430,18 +421,32 @@ private fun MelAssistantExperience(
 
             is AssistantActionResult.NeedsAi -> {
                 voiceStage = AssistantVoiceStage.THINKING
-                statusHint = "Berpikir…"
-                val aiTurnId = UUID.randomUUID().toString()
-                turns.add(
-                    AssistantChatTurn(
-                        id = aiTurnId,
-                        isUser = false,
-                        text = "",
-                        isStreaming = true
-                    )
-                )
+                statusHint = "Memahami maksudmu…"
                 scrollToLatest()
                 scope.launch {
+                    // Layer 2: understand casual wording / typos / slang via fast JSON intent classifier
+                    if (allowAiIntentFallback) {
+                        val intentJson = aiService.classifyAssistantIntent(action.prompt)
+                        if (!intentJson.isNullOrBlank()) {
+                            val resolved = MelAssistantActionExecutor.tryExecuteAiIntent(context, intentJson)
+                            if (resolved != null && resolved !is AssistantActionResult.NeedsAi) {
+                                handleResolvedAction(resolved, allowAiIntentFallback = false)
+                                return@launch
+                            }
+                        }
+                    }
+
+                    statusHint = "Berpikir…"
+                    val aiTurnId = UUID.randomUUID().toString()
+                    turns.add(
+                        AssistantChatTurn(
+                            id = aiTurnId,
+                            isUser = false,
+                            text = "",
+                            isStreaming = true
+                        )
+                    )
+                    scrollToLatest()
                     runCatching {
                         aiService.streamReply(
                             appMode = AppMode.CHAT,
@@ -486,6 +491,20 @@ private fun MelAssistantExperience(
                 }
             }
         }
+    }
+
+    fun executeCommand(rawPrompt: String) {
+        val clean = rawPrompt.trim()
+        if (clean.isEmpty()) return
+        if (flowPhase != AssistantFlowPhase.ACTIVE) {
+            flowPhase = AssistantFlowPhase.ACTIVE
+        }
+        inputText = ""
+        turns.add(AssistantChatTurn(isUser = true, text = clean))
+        scrollToLatest()
+
+        val initialAction = MelAssistantActionExecutor.tryExecute(context, clean)
+        handleResolvedAction(initialAction, allowAiIntentFallback = true)
     }
 
     fun startVoiceListening() {
