@@ -107,6 +107,68 @@ object AppUpdateManager {
         )
     }
 
+    suspend fun fetchLatestReleaseOnce(db: FirebaseFirestore): AppReleaseDoc? {
+        return try {
+            val snapshot = db.collection(COLLECTION_APP_META)
+                .document(DOC_LATEST_RELEASE)
+                .get()
+                .await()
+            if (!snapshot.exists()) return null
+            val parsed = snapshot.toObject(
+                AppReleaseDoc::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            val rawCode = snapshot.getLong("versionCode") ?: parsed?.versionCode ?: 0L
+            parsed?.copy(versionCode = rawCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchApkSizeMb(downloadUrl: String): Float? = withContext(Dispatchers.IO) {
+        val cleanUrl = downloadUrl.trim().ifBlank { DEFAULT_RELEASE_APK_URL }
+        if (!cleanUrl.startsWith("https://")) return@withContext null
+        var connection: HttpURLConnection? = null
+        try {
+            var currentUrl = cleanUrl
+            var redirects = 0
+            while (redirects < MAX_REDIRECTS) {
+                val url = URL(currentUrl)
+                if (!url.protocol.equals("https", ignoreCase = true)) return@withContext null
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    requestMethod = "HEAD"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("User-Agent", "MelAI-Android-Updater")
+                    connect()
+                }
+                connection = conn
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location").orEmpty().trim()
+                    conn.disconnect()
+                    if (location.isEmpty()) return@withContext null
+                    currentUrl = if (location.startsWith("http")) location else URL(url, location).toString()
+                    redirects++
+                    continue
+                }
+                if (code == HttpURLConnection.HTTP_OK) {
+                    val bytes = conn.contentLengthLong
+                    return@withContext if (bytes > 0L) bytes / (1024f * 1024f) else null
+                }
+                return@withContext null
+            }
+            null
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     suspend fun publishLatestRelease(
         db: FirebaseFirestore,
         auth: FirebaseAuth,

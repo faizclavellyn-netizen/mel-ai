@@ -70,16 +70,16 @@ fun Modifier.fluidGlass(
         )
         frostedOverlay && isDark -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color(0xFF22252E).copy(alpha = 0.80f), Color(0xFF13151B).copy(alpha = 0.74f))
+                listOf(Color(0xFF252834).copy(alpha = 0.90f), Color(0xFF141720).copy(alpha = 0.86f))
             } else {
-                listOf(Color(0xFF1A1C23).copy(alpha = 0.72f), Color(0xFF111318).copy(alpha = 0.66f))
+                listOf(Color(0xFF1C1F2A).copy(alpha = 0.86f), Color(0xFF11131B).copy(alpha = 0.82f))
             }
         )
         frostedOverlay -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.74f))
+                listOf(Color.White.copy(alpha = 0.94f), Color(0xFFF3F6FC).copy(alpha = 0.88f))
             } else {
-                listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.62f))
+                listOf(Color.White.copy(alpha = 0.88f), Color(0xFFF0F3FA).copy(alpha = 0.80f))
             }
         )
         isDark -> Brush.linearGradient(
@@ -356,6 +356,7 @@ fun FluidGlassCard(
     cornerRadius: Dp = 20.dp,
     selected: Boolean = false,
     accentTint: Color? = null,
+    frostedOverlay: Boolean = false,
     shadowElevation: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -365,6 +366,7 @@ fun FluidGlassCard(
         shape = shape,
         selected = selected,
         accentTint = accentTint,
+        frostedOverlay = frostedOverlay,
         shadowElevation = shadowElevation,
         cornerRadiusDp = cornerRadius
     )

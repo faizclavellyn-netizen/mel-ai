@@ -208,6 +208,12 @@ fun MelChatScreen(
     var showAboutOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateSizeMb by remember { mutableStateOf<Float?>(null) }
+    var centerNoticePill by remember { mutableStateOf<String?>(null) }
+    var releasePublishedSignal by remember { mutableStateOf(0) }
+    var checkedReleaseOverride by remember { mutableStateOf<AppReleaseDoc?>(null) }
     var updateDownloadState by remember { mutableStateOf<AppUpdateDownloadState>(AppUpdateDownloadState.Idle) }
     var isPublishingRelease by remember { mutableStateOf(false) }
     var canInstallPackages by remember { mutableStateOf(AppUpdateManager.canRequestPackageInstalls(context)) }
@@ -222,7 +228,30 @@ fun MelChatScreen(
     val latestRelease by remember(appUpdateDb) {
         AppUpdateManager.observeLatestRelease(appUpdateDb)
     }.collectAsStateWithLifecycle(initialValue = null)
-    val hasUpdateAvailable = latestRelease != null && (latestRelease?.versionCode ?: 0L) > installedVersionCode
+    val effectiveRelease = checkedReleaseOverride ?: latestRelease
+    val hasUpdateAvailable = effectiveRelease != null && effectiveRelease.versionCode > installedVersionCode
+
+    fun runLiveUpdateCheck() {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        centerNoticePill = null
+        showUpdateSheet = false
+        scope.launch {
+            val fresh = AppUpdateManager.fetchLatestReleaseOnce(appUpdateDb) ?: latestRelease
+            if (fresh != null) {
+                checkedReleaseOverride = fresh
+            }
+            if (fresh != null && fresh.versionCode > installedVersionCode) {
+                updateSizeMb = AppUpdateManager.fetchApkSizeMb(fresh.downloadUrl)
+                isCheckingUpdate = false
+                showUpdateSheet = true
+            } else {
+                kotlinx.coroutines.delay(550L)
+                isCheckingUpdate = false
+                centerNoticePill = "Versi Aplikasi Sudah Baru Tidak Ada Pembaruan"
+            }
+        }
+    }
 
     val socialViewModel: MelChatSocialViewModel = viewModel(
         key = "melchat_${viewModel.currentUserId}",
@@ -284,10 +313,11 @@ fun MelChatScreen(
         OwnerNotificationHelper.postAppUpdateIfNew(context, release, installedVersionCode)
     }
 
-    // Buka dialog pembaruan otomatis saat user mengetuk notifikasi update di panel Android.
+    // Buka halaman Pengaturan & langsung cek pembaruan saat user mengetuk notifikasi update di panel Android.
     LaunchedEffect(pendingOpenAppUpdate) {
         if (pendingOpenAppUpdate) {
-            showUpdateDialog = true
+            showSettingsOverlay = true
+            runLiveUpdateCheck()
             onConsumePendingOpenUpdate()
         }
     }
@@ -1356,12 +1386,87 @@ fun MelChatScreen(
         SettingsScreen(
             installedVersionCode = installedVersionCode,
             installedVersionName = installedVersionName,
-            latestRelease = latestRelease,
+            latestRelease = effectiveRelease,
             hasUpdateAvailable = hasUpdateAvailable,
+            isCheckingUpdate = isCheckingUpdate,
+            updateSizeMb = updateSizeMb,
+            showUpdateSheet = showUpdateSheet,
+            centerNoticePill = centerNoticePill,
+            downloadState = updateDownloadState,
+            canInstallPackages = canInstallPackages,
             isDevAccount = isDevAccount,
+            isPublishingRelease = isPublishingRelease,
+            releasePublishedSignal = releasePublishedSignal,
             isDefaultAssistant = isDefaultAssistant,
             hasMicPermission = hasAssistantMicPermission,
-            onOpenUpdateDialog = { showUpdateDialog = true },
+            onCheckForUpdate = { runLiveUpdateCheck() },
+            onDismissUpdateSheet = { showUpdateSheet = false },
+            onDismissCenterNotice = { centerNoticePill = null },
+            onStartDownload = { release ->
+                updateDownloadState = AppUpdateDownloadState.Downloading(0, 0f, 0f)
+                scope.launch {
+                    val result = AppUpdateManager.downloadApk(
+                        context = context,
+                        downloadUrl = release.downloadUrl,
+                        versionCode = release.versionCode,
+                        onProgress = { progress -> updateDownloadState = progress }
+                    )
+                    result.onSuccess { file ->
+                        updateDownloadState = AppUpdateDownloadState.ReadyToInstall(file)
+                        if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                            AppUpdateManager.launchApkInstaller(context, file)
+                                .onFailure { err ->
+                                    viewModel.showToast(err.message ?: "Gagal membuka installer")
+                                }
+                        } else {
+                            viewModel.showToast("Izinkan instalasi sumber ini untuk memasang APK")
+                        }
+                    }.onFailure { err ->
+                        updateDownloadState = AppUpdateDownloadState.Error(
+                            err.message ?: "Gagal mengunduh APK pembaruan."
+                        )
+                    }
+                }
+            },
+            onRequestInstallPermission = {
+                AppUpdateManager.openInstallPermissionSettings(context)
+            },
+            onInstallReadyApk = {
+                val readyFile = (updateDownloadState as? AppUpdateDownloadState.ReadyToInstall)?.apkFile
+                if (readyFile != null) {
+                    AppUpdateManager.launchApkInstaller(context, readyFile)
+                        .onFailure { err ->
+                            viewModel.showToast(err.message ?: "Gagal membuka installer Android")
+                        }
+                }
+            },
+            onPublishRelease = { vCode, vName, url, changelog, mandatory ->
+                isPublishingRelease = true
+                scope.launch {
+                    AppUpdateManager.publishLatestRelease(
+                        db = appUpdateDb,
+                        auth = Firebase.auth,
+                        versionCode = vCode,
+                        versionName = vName,
+                        downloadUrl = url,
+                        changelog = changelog,
+                        mandatory = mandatory
+                    ).onSuccess {
+                        checkedReleaseOverride = AppReleaseDoc(
+                            versionCode = vCode,
+                            versionName = vName,
+                            downloadUrl = url,
+                            changelog = changelog,
+                            mandatory = mandatory
+                        )
+                        releasePublishedSignal++
+                        centerNoticePill = "Pembaruan Sudah Diterapkan Silahkan Cek Pembaruan"
+                    }.onFailure { err ->
+                        viewModel.showToast(err.message ?: "Gagal menerbitkan pembaruan")
+                    }
+                    isPublishingRelease = false
+                }
+            },
             onSetDefaultAssistant = { MelAssistantHelper.openDigitalAssistantSettings(context) },
             onRequestMicPermission = {
                 assistantMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -1369,7 +1474,11 @@ fun MelChatScreen(
             onTestAssistantOverlay = {
                 MelAssistantHelper.launchAssistantOverlay(context, previewMode = true)
             },
-            onDismiss = { showSettingsOverlay = false }
+            onDismiss = {
+                showUpdateSheet = false
+                centerNoticePill = null
+                showSettingsOverlay = false
+            }
         )
     }
 
