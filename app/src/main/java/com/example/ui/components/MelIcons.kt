@@ -662,4 +662,27 @@ object MelIcons {
             }
         }
     }
+
+    /** Crisp minimal gear icon for Pengaturan */
+    val Settings: ImageVector by lazy {
+        strokeIcon("MelSettings") {
+            strokePath(1.75f) {
+                moveTo(15f, 12f)
+                curveTo(15f, 13.66f, 13.66f, 15f, 12f, 15f)
+                curveTo(10.34f, 15f, 9f, 13.66f, 9f, 12f)
+                curveTo(9f, 10.34f, 10.34f, 9f, 12f, 9f)
+                curveTo(13.66f, 9f, 15f, 10.34f, 15f, 12f); close()
+            }
+            strokePath(1.7f) {
+                moveTo(12f, 2.8f); lineTo(12f, 5.1f)
+                moveTo(12f, 18.9f); lineTo(12f, 21.2f)
+                moveTo(2.8f, 12f); lineTo(5.1f, 12f)
+                moveTo(18.9f, 12f); lineTo(21.2f, 12f)
+                moveTo(5.5f, 5.5f); lineTo(7.1f, 7.1f)
+                moveTo(16.9f, 16.9f); lineTo(18.5f, 18.5f)
+                moveTo(18.5f, 5.5f); lineTo(16.9f, 7.1f)
+                moveTo(7.1f, 16.9f); lineTo(5.5f, 18.5f)
+            }
+        }
+    }
 }

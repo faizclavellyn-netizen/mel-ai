@@ -96,7 +96,7 @@ fun SidebarDrawerContent(
     onOpenAbout: () -> Unit = {},
     hasUpdateAvailable: Boolean = false,
     latestVersionLabel: String = "",
-    onOpenUpdate: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -451,15 +451,15 @@ fun SidebarDrawerContent(
 
         HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
-        // In-App Update Notification Pill (visible when update available OR for DEV to manage releases)
+        // Unified Pengaturan Pill (keeps sidebar uncluttered; highlights when an update is available)
         if (hasUpdateAvailable) {
             RotatingConicBorderPill(
                 gradientColors = broadcastCategoryConicColors(com.example.data.BroadcastCategory.UPDATE),
                 selected = true,
-                onClick = onOpenUpdate,
+                onClick = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("sidebar_update_button")
+                    .testTag("sidebar_settings_button")
             ) {
                 Row(
                     modifier = Modifier
@@ -469,18 +469,25 @@ fun SidebarDrawerContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = MelIcons.Sparkle,
-                        contentDescription = "Pembaruan tersedia",
+                        imageVector = MelIcons.Settings,
+                        contentDescription = "Pengaturan",
                         tint = MelCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = if (latestVersionLabel.isNotBlank()) "Pembaruan v$latestVersionLabel" else "Pembaruan Tersedia",
+                        text = "Pengaturan",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
                         fontFamily = PlusJakartaSansFontFamily,
                         modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (latestVersionLabel.isNotBlank()) "v$latestVersionLabel" else "Update",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MelCyan,
+                        fontFamily = JetBrainsMonoFontFamily
                     )
                     Box(
                         modifier = Modifier
@@ -490,13 +497,12 @@ fun SidebarDrawerContent(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-        } else if (isDevAccount) {
+        } else {
             FluidGlassPill(
-                onClick = onOpenUpdate,
+                onClick = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("sidebar_update_button")
+                    .testTag("sidebar_settings_button")
             ) {
                 Row(
                     modifier = Modifier
@@ -506,22 +512,22 @@ fun SidebarDrawerContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = MelIcons.Sparkle,
-                        contentDescription = "Kelola rilis aplikasi",
-                        tint = MelViolet,
+                        imageVector = MelIcons.Settings,
+                        contentDescription = "Pengaturan",
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Rilis Pembaruan APK",
+                        text = "Pengaturan",
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         color = colors.textPrimary,
                         fontFamily = PlusJakartaSansFontFamily
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
         }
+        Spacer(Modifier.height(8.dp))
 
         // About Mel AI Footer Fluid Glass Pill
         FluidGlassPill(

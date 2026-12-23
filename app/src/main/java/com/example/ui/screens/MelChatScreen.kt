@@ -158,8 +158,10 @@ import com.example.ui.components.MelMiniBlobAvatar
 import com.example.ui.components.OnboardingConsentDialog
 import com.example.ui.components.OwnerBroadcastPopupPill
 import com.example.ui.components.ProfileAvatarRing
+import com.example.assistant.MelAssistantHelper
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
+import com.example.ui.components.SettingsScreen
 import com.example.ui.components.SidebarDrawerContent
 import com.example.ui.components.ToolsFullScreenOverlay
 import com.example.ui.formatTimeShort
@@ -204,10 +206,13 @@ fun MelChatScreen(
     var showProfileSheet by remember { mutableStateOf(false) }
     var showMelChatOverlay by remember { mutableStateOf(false) }
     var showAboutOverlay by remember { mutableStateOf(false) }
+    var showSettingsOverlay by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var updateDownloadState by remember { mutableStateOf<AppUpdateDownloadState>(AppUpdateDownloadState.Idle) }
     var isPublishingRelease by remember { mutableStateOf(false) }
     var canInstallPackages by remember { mutableStateOf(AppUpdateManager.canRequestPackageInstalls(context)) }
+    var isDefaultAssistant by remember { mutableStateOf(MelAssistantHelper.isDefaultDigitalAssistant(context)) }
+    var hasAssistantMicPermission by remember { mutableStateOf(MelAssistantHelper.hasRecordAudioPermission(context)) }
     val installedVersionCode = remember(context) { AppUpdateManager.getInstalledVersionCode(context) }
     val installedVersionName = remember(context) { AppUpdateManager.getInstalledVersionName(context) }
     val appUpdateDb = remember(context) {
@@ -246,6 +251,15 @@ fun MelChatScreen(
     val notificationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully via OwnerNotificationHelper.hasNotificationPermission */ }
+
+    val assistantMicPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAssistantMicPermission = granted
+        if (granted) {
+            viewModel.showToast("Izin mikrofon Asisten MelAI aktif")
+        }
+    }
 
     LaunchedEffect(context) {
         OwnerNotificationHelper.ensureChannel(context)
@@ -295,6 +309,8 @@ fun MelChatScreen(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     canInstallPackages = AppUpdateManager.canRequestPackageInstalls(context)
+                    isDefaultAssistant = MelAssistantHelper.isDefaultDigitalAssistant(context)
+                    hasAssistantMicPermission = MelAssistantHelper.hasRecordAudioPermission(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isAppForeground = false
@@ -1103,7 +1119,7 @@ fun MelChatScreen(
                     onOpenAbout = { showAboutOverlay = true },
                     hasUpdateAvailable = hasUpdateAvailable,
                     latestVersionLabel = latestRelease?.versionName.orEmpty(),
-                    onOpenUpdate = { showUpdateDialog = true },
+                    onOpenSettings = { showSettingsOverlay = true },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1165,9 +1181,9 @@ fun MelChatScreen(
                             },
                             hasUpdateAvailable = hasUpdateAvailable,
                             latestVersionLabel = latestRelease?.versionName.orEmpty(),
-                            onOpenUpdate = {
+                            onOpenSettings = {
                                 scope.launch { drawerState.close() }
-                                showUpdateDialog = true
+                                showSettingsOverlay = true
                             },
                             onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
@@ -1333,6 +1349,27 @@ fun MelChatScreen(
     if (showAboutOverlay) {
         AboutMelScreen(
             onDismiss = { showAboutOverlay = false }
+        )
+    }
+
+    if (showSettingsOverlay) {
+        SettingsScreen(
+            installedVersionCode = installedVersionCode,
+            installedVersionName = installedVersionName,
+            latestRelease = latestRelease,
+            hasUpdateAvailable = hasUpdateAvailable,
+            isDevAccount = isDevAccount,
+            isDefaultAssistant = isDefaultAssistant,
+            hasMicPermission = hasAssistantMicPermission,
+            onOpenUpdateDialog = { showUpdateDialog = true },
+            onSetDefaultAssistant = { MelAssistantHelper.openDigitalAssistantSettings(context) },
+            onRequestMicPermission = {
+                assistantMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onTestAssistantOverlay = {
+                MelAssistantHelper.launchAssistantOverlay(context, previewMode = true)
+            },
+            onDismiss = { showSettingsOverlay = false }
         )
     }
 

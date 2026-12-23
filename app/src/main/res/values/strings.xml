@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Mel AI</string>
+    <string name="assistant_label">Asisten MelAI</string>
 </resources>
