@@ -115,6 +115,7 @@ fun SettingsScreen(
     releasePublishedSignal: Int,
     isDefaultAssistant: Boolean,
     hasMicPermission: Boolean,
+    isAccessibilityAgentEnabled: Boolean = false,
     onCheckForUpdate: () -> Unit,
     onDismissUpdateSheet: () -> Unit,
     onDismissCenterNotice: () -> Unit,
@@ -130,6 +131,7 @@ fun SettingsScreen(
     ) -> Unit,
     onSetDefaultAssistant: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit = {},
     onTestAssistantOverlay: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -325,8 +327,10 @@ fun SettingsScreen(
                             AssistantSettingsDetailContent(
                                 isDefaultAssistant = isDefaultAssistant,
                                 hasMicPermission = hasMicPermission,
+                                isAccessibilityAgentEnabled = isAccessibilityAgentEnabled,
                                 onSetDefaultAssistant = onSetDefaultAssistant,
                                 onRequestMicPermission = onRequestMicPermission,
+                                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                                 onTestAssistantOverlay = onTestAssistantOverlay
                             )
                         }
@@ -1027,8 +1031,10 @@ private fun OwnerReleaseEditorContent(
 private fun AssistantSettingsDetailContent(
     isDefaultAssistant: Boolean,
     hasMicPermission: Boolean,
+    isAccessibilityAgentEnabled: Boolean,
     onSetDefaultAssistant: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onTestAssistantOverlay: () -> Unit
 ) {
     val colors = MelTheme.colors
@@ -1177,7 +1183,7 @@ private fun AssistantSettingsDetailContent(
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "• \"Buka Mobile Legends\" atau \"Buka YouTube\"\n• \"Pasang alarm jam 06:00\" / \"Timer 5 menit\"\n• \"Cari tutorial Kotlin di YouTube\"\n• \"Kirim WA halo saya lagi di jalan\"",
+                            text = "• \"Carikan pengaturan tampilan\" / \"Buka Wi-Fi\"\n• \"Hidupkan hotspot\" / \"Matikan hotspot\"\n• \"Buka Mobile Legends\" / \"Buka YouTube\"\n• \"Pasang alarm jam 06:00\" / \"Timer 5 menit\"",
                             fontFamily = PlusJakartaSansFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.sp,
@@ -1194,6 +1200,69 @@ private fun AssistantSettingsDetailContent(
                             color = colors.textMuted
                         )
                     }
+                }
+            }
+        }
+
+        // Optional Experimental Accessibility Automation Agent Card
+        item(key = "assistant_accessibility_card") {
+            FluidGlassCard(
+                cornerRadius = 26.dp,
+                frostedOverlay = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_accessibility_agent_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Mode Agen Aksesibilitas (Opsional)",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = colors.textPrimary
+                    )
+                    AssistantStatusRow(
+                        label = "Status Agen Klik/Geser",
+                        value = if (isAccessibilityAgentEnabled) "Aktif" else "Nonaktif (Opsional)",
+                        active = isAccessibilityAgentEnabled
+                    )
+                    Text(
+                        text = "Khusus eksperimen APK: mengizinkan MelAI menggeser layar dan menekan tombol tertentu (seperti sakelar Hotspot) secara otomatis memakai pencocokan label lintas merek HP (Samsung, Xiaomi, Oppo, Vivo). Aplikasi keuangan, hapus data, & sandi selalu diblokir otomatis.",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 17.5.sp,
+                        color = colors.textSecondary
+                    )
+                    FluidGlassPill(
+                        selected = isAccessibilityAgentEnabled,
+                        onClick = onOpenAccessibilitySettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_accessibility_button")
+                    ) {
+                        Text(
+                            text = if (isAccessibilityAgentEnabled) "Kelola Aksesibilitas MelAI" else "Aktifkan Mode Agen (Opsional)",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = colors.textPrimary,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                    Text(
+                        text = "Catatan APK GitHub (Android 13–16): jika pilihan Mel AI terlihat abu-abu, buka Info Aplikasi Mel AI → ikon titik tiga kanan atas → pilih \"Izinkan pengaturan terbatas\".",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = colors.textMuted
+                    )
                 }
             }
         }

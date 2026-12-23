@@ -158,6 +158,7 @@ import com.example.ui.components.MelMiniBlobAvatar
 import com.example.ui.components.OnboardingConsentDialog
 import com.example.ui.components.OwnerBroadcastPopupPill
 import com.example.ui.components.ProfileAvatarRing
+import com.example.assistant.MelAccessibilityAgentService
 import com.example.assistant.MelAssistantHelper
 import com.example.ui.components.ProfileSheet
 import com.example.ui.components.SandboxBottomSheet
@@ -218,6 +219,7 @@ fun MelChatScreen(
     var isPublishingRelease by remember { mutableStateOf(false) }
     var canInstallPackages by remember { mutableStateOf(AppUpdateManager.canRequestPackageInstalls(context)) }
     var isDefaultAssistant by remember { mutableStateOf(MelAssistantHelper.isDefaultDigitalAssistant(context)) }
+    var isAccessibilityAgentEnabled by remember { mutableStateOf(MelAccessibilityAgentService.isEnabled(context)) }
     var hasAssistantMicPermission by remember { mutableStateOf(MelAssistantHelper.hasRecordAudioPermission(context)) }
     val installedVersionCode = remember(context) { AppUpdateManager.getInstalledVersionCode(context) }
     val installedVersionName = remember(context) { AppUpdateManager.getInstalledVersionName(context) }
@@ -340,6 +342,7 @@ fun MelChatScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     canInstallPackages = AppUpdateManager.canRequestPackageInstalls(context)
                     isDefaultAssistant = MelAssistantHelper.isDefaultDigitalAssistant(context)
+                    isAccessibilityAgentEnabled = MelAccessibilityAgentService.isEnabled(context)
                     hasAssistantMicPermission = MelAssistantHelper.hasRecordAudioPermission(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -1398,6 +1401,7 @@ fun MelChatScreen(
             isPublishingRelease = isPublishingRelease,
             releasePublishedSignal = releasePublishedSignal,
             isDefaultAssistant = isDefaultAssistant,
+            isAccessibilityAgentEnabled = isAccessibilityAgentEnabled,
             hasMicPermission = hasAssistantMicPermission,
             onCheckForUpdate = { runLiveUpdateCheck() },
             onDismissUpdateSheet = { showUpdateSheet = false },
@@ -1468,6 +1472,7 @@ fun MelChatScreen(
                 }
             },
             onSetDefaultAssistant = { MelAssistantHelper.openDigitalAssistantSettings(context) },
+            onOpenAccessibilitySettings = { MelAccessibilityAgentService.openAccessibilitySettings(context) },
             onRequestMicPermission = {
                 assistantMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             },

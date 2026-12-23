@@ -144,15 +144,21 @@ class MelAssistantActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         enableEdgeToEdge()
 
-        // Enable real system frosted blur behind the assistant window on Android 12+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.attributes = window.attributes.apply {
-                    blurBehindRadius = 42
+        // Enable real system frosted blur behind the assistant window on Android 12+ when supported by OEM
+        val supportsCrossWindowBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val enabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+            if (enabled) {
+                runCatching {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply {
+                        blurBehindRadius = 42
+                    }
+                    window.setBackgroundBlurRadius(36)
                 }
-                window.setBackgroundBlurRadius(36)
             }
+            enabled
+        } else {
+            false
         }
 
         val initialPrompt = intent?.getStringExtra(MelAssistantHelper.EXTRA_INITIAL_PROMPT).orEmpty()
@@ -162,6 +168,7 @@ class MelAssistantActivity : ComponentActivity() {
             MelAiTheme(darkTheme = isDark) {
                 MelAssistantExperience(
                     initialPrompt = initialPrompt,
+                    hasNativeWindowBlur = supportsCrossWindowBlur,
                     onOpenMainApp = {
                         val mainIntent = Intent(this, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -201,6 +208,7 @@ private data class AssistantChatTurn(
 @Composable
 private fun MelAssistantExperience(
     initialPrompt: String,
+    hasNativeWindowBlur: Boolean,
     onOpenMainApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -279,9 +287,53 @@ private fun MelAssistantExperience(
                 )
                 scrollToLatest()
                 scope.launch {
-                    delay(900L)
+                    delay(800L)
                     onDismiss()
                 }
+            }
+
+            is AssistantActionResult.SettingsOpened -> {
+                voiceStage = AssistantVoiceStage.IDLE
+                turns.add(
+                    AssistantChatTurn(
+                        isUser = false,
+                        badge = action.pageName,
+                        text = "MelAI langsung membuka **${action.pageName}**."
+                    )
+                )
+                scrollToLatest()
+                scope.launch {
+                    delay(650L)
+                    onDismiss()
+                }
+            }
+
+            is AssistantActionResult.AgentTaskDispatched -> {
+                voiceStage = AssistantVoiceStage.IDLE
+                turns.add(
+                    AssistantChatTurn(
+                        isUser = false,
+                        badge = "Agen Otomatisasi",
+                        text = action.summary
+                    )
+                )
+                scrollToLatest()
+                scope.launch {
+                    delay(480L)
+                    onDismiss()
+                }
+            }
+
+            is AssistantActionResult.AccessibilityRequired -> {
+                voiceStage = AssistantVoiceStage.IDLE
+                turns.add(
+                    AssistantChatTurn(
+                        isUser = false,
+                        badge = "Aksesibilitas Opsional",
+                        text = "Untuk **${action.actionLabel}**, aktifkan dulu fitur opsional **Mode Agen Aksesibilitas** di **Pengaturan MelAI → Asisten Digital MelAI**."
+                    )
+                )
+                scrollToLatest()
             }
 
             is AssistantActionResult.AlarmScheduled -> {
@@ -636,11 +688,20 @@ private fun MelAssistantExperience(
         animationSpec = spring(dampingRatio = 0.76f, stiffness = 200f),
         label = "bottomGlowHeight"
     )
+    // Deeper frosted milk-glass fallback when OEM disables window blur (e.g. Samsung Galaxy A06 5G)
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (flowPhase == AssistantFlowPhase.ACTIVE) {
-            if (colors.isDark) 0.58f else 0.42f
+        targetValue = if (hasNativeWindowBlur) {
+            if (flowPhase == AssistantFlowPhase.ACTIVE) {
+                if (colors.isDark) 0.56f else 0.40f
+            } else {
+                if (colors.isDark) 0.42f else 0.28f
+            }
         } else {
-            if (colors.isDark) 0.44f else 0.28f
+            if (flowPhase == AssistantFlowPhase.ACTIVE) {
+                if (colors.isDark) 0.86f else 0.80f
+            } else {
+                if (colors.isDark) 0.78f else 0.70f
+            }
         },
         animationSpec = tween(380),
         label = "assistantScrimAlpha"

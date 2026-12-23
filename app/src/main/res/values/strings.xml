@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Mel AI</string>
     <string name="assistant_label">Asisten MelAI</string>
+    <string name="accessibility_service_description">Opsional: Mengizinkan Asisten MelAI membantu menggeser layar atau mengetuk tombol tertentu (seperti Hotspot atau menu pengaturan) hanya saat kamu memerintahkan secara langsung.</string>
 </resources>

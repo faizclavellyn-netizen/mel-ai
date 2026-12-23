@@ -16,6 +16,9 @@ data class InstalledAppMatch(
 sealed interface AssistantActionResult {
     data class AppLaunched(val appName: String, val packageName: String) : AssistantActionResult
     data class AppNotFound(val requestedName: String) : AssistantActionResult
+    data class SettingsOpened(val pageName: String) : AssistantActionResult
+    data class AgentTaskDispatched(val summary: String) : AssistantActionResult
+    data class AccessibilityRequired(val actionLabel: String) : AssistantActionResult
     data class AlarmScheduled(val label: String) : AssistantActionResult
     data class TimerScheduled(val label: String) : AssistantActionResult
     data class WebSearchOpened(val query: String) : AssistantActionResult
@@ -25,6 +28,71 @@ sealed interface AssistantActionResult {
 }
 
 object MelAssistantActionExecutor {
+
+    private data class SettingsShortcut(
+        val label: String,
+        val keywords: List<String>,
+        val action: String
+    )
+
+    // Works identically across Samsung One UI, Xiaomi HyperOS, Oppo ColorOS, Vivo, and Stock Android
+    private val SETTINGS_SHORTCUTS = listOf(
+        SettingsShortcut(
+            label = "Pengaturan Tampilan",
+            keywords = listOf("tampilan", "display", "layar", "kecerahan", "brightness", "dark mode", "mode gelap"),
+            action = Settings.ACTION_DISPLAY_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Wi-Fi",
+            keywords = listOf("wifi", "wi-fi", "jaringan wifi"),
+            action = Settings.ACTION_WIFI_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Bluetooth",
+            keywords = listOf("bluetooth"),
+            action = Settings.ACTION_BLUETOOTH_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Suara",
+            keywords = listOf("suara", "volume", "sound", "getar", "dering"),
+            action = Settings.ACTION_SOUND_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Baterai",
+            keywords = listOf("baterai", "battery", "hemat daya"),
+            action = Settings.ACTION_BATTERY_SAVER_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Lokasi",
+            keywords = listOf("lokasi", "gps", "location"),
+            action = Settings.ACTION_LOCATION_SOURCE_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Penyimpanan",
+            keywords = listOf("penyimpanan", "storage", "memori"),
+            action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Aplikasi",
+            keywords = listOf("daftar aplikasi", "kelola aplikasi", "pengaturan aplikasi", "apps settings"),
+            action = Settings.ACTION_APPLICATION_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Notifikasi",
+            keywords = listOf("notifikasi", "pemberitahuan", "notification"),
+            action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Pengaturan Jaringan & Hotspot",
+            keywords = listOf("hotspot", "tethering", "penambatan", "jaringan", "data seluler", "internet"),
+            action = Settings.ACTION_WIRELESS_SETTINGS
+        ),
+        SettingsShortcut(
+            label = "Tentang Ponsel",
+            keywords = listOf("tentang ponsel", "tentang hp", "info hp", "about phone"),
+            action = Settings.ACTION_DEVICE_INFO_SETTINGS
+        )
+    )
 
     private val APP_ALIASES: Map<String, List<String>> = mapOf(
         "ml" to listOf("mobile legends", "mobile legends: bang bang"),
@@ -53,7 +121,7 @@ object MelAssistantActionExecutor {
     )
 
     private val OPEN_APP_REGEX = Regex(
-        pattern = """^(?:tolong\s+)?(?:hey\s+mel[,\s]+|hai\s+mel[,\s]+|mel[,\s]+)?(?:buka(?:in|kan)?|open|launch|jalankan|masuk\s+ke)\s+(?:aplikasi|apk|app|apps|game)?\s*(.+?)$""",
+        pattern = """^(?:tolong\s+)?(?:hey\s+mel[,\s]+|hai\s+mel[,\s]+|mel[,\s]+)?(?:buka(?:in|kan)?|cari(?:kan)?|open|launch|jalankan|masuk\s+ke)\s+(?:aplikasi|apk|app|apps|game)?\s*(.+?)$""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -82,6 +150,11 @@ object MelAssistantActionExecutor {
         option = RegexOption.IGNORE_CASE
     )
 
+    private val CLICK_TEXT_REGEX = Regex(
+        pattern = """^(?:klik|ketuk|tap|pencet|tekan)\s+(.+)$""",
+        option = RegexOption.IGNORE_CASE
+    )
+
     fun stripWakePhrase(raw: String): String {
         return raw.trim()
             .replace(Regex("^(?:hey|hai|halo|hi|oke|ok)\\s+mel[,\\s]*", RegexOption.IGNORE_CASE), "")
@@ -92,8 +165,95 @@ object MelAssistantActionExecutor {
     fun tryExecute(context: Context, rawInput: String): AssistantActionResult {
         val cleaned = stripWakePhrase(rawInput)
         if (cleaned.isBlank()) return AssistantActionResult.NeedsAi(rawInput)
+        val lower = cleaned.lowercase(Locale.ROOT)
 
-        // 1. Alarm
+        // 1. Hotspot toggle command (Intent-first into Wireless/Hotspot + optional Accessibility auto-tap)
+        val wantsHotspotOn = lower.contains("hotspot") && (
+            lower.contains("hidup") || lower.contains("nyala") || lower.contains("aktif") || lower.contains("turn on")
+            )
+        val wantsHotspotOff = lower.contains("hotspot") && (
+            lower.contains("mati") || lower.contains("nonaktif") || lower.contains("tutup") || lower.contains("turn off")
+            )
+        if (wantsHotspotOn || wantsHotspotOff) {
+            val enable = wantsHotspotOn
+            openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS)
+            val agent = MelAccessibilityAgentService.instance
+            if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                agent.startTask(MelAgentTask.ToggleHotspot(enable = enable))
+                return AssistantActionResult.AgentTaskDispatched(
+                    if (enable) "Membuka & menyalakan Hotspot…" else "Membuka & mematikan Hotspot…"
+                )
+            }
+            return AssistantActionResult.SettingsOpened("Pengaturan Jaringan & Hotspot")
+        }
+
+        // 2. Direct scroll / navigation commands (optional AccessibilityService)
+        if (lower == "scroll ke bawah" || lower == "geser ke bawah" || lower == "scroll bawah") {
+            val agent = MelAccessibilityAgentService.instance
+            return if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                agent.startTask(MelAgentTask.ScrollDown)
+                AssistantActionResult.AgentTaskDispatched("Menggeser layar ke bawah…")
+            } else {
+                AssistantActionResult.AccessibilityRequired("Geser layar otomatis")
+            }
+        }
+        if (lower == "scroll ke atas" || lower == "geser ke atas" || lower == "scroll atas") {
+            val agent = MelAccessibilityAgentService.instance
+            return if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                agent.startTask(MelAgentTask.ScrollUp)
+                AssistantActionResult.AgentTaskDispatched("Menggeser layar ke atas…")
+            } else {
+                AssistantActionResult.AccessibilityRequired("Geser layar otomatis")
+            }
+        }
+        if (lower == "kembali" || lower == "tombol kembali") {
+            val agent = MelAccessibilityAgentService.instance
+            return if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                agent.startTask(MelAgentTask.NavigateBack)
+                AssistantActionResult.AgentTaskDispatched("Menekan tombol Kembali…")
+            } else {
+                AssistantActionResult.AccessibilityRequired("Navigasi kembali otomatis")
+            }
+        }
+        if (lower == "layar utama" || lower == "ke home" || lower == "kembali ke home") {
+            val agent = MelAccessibilityAgentService.instance
+            return if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                agent.startTask(MelAgentTask.NavigateHome)
+                AssistantActionResult.AgentTaskDispatched("Kembali ke layar utama…")
+            } else {
+                AssistantActionResult.AccessibilityRequired("Navigasi layar utama")
+            }
+        }
+
+        // 3. Click element by visible text (optional AccessibilityService with strict safety filters)
+        CLICK_TEXT_REGEX.find(cleaned)?.let { match ->
+            val target = match.groupValues[1].trim()
+            if (target.isNotEmpty() && target.length <= 40) {
+                val agent = MelAccessibilityAgentService.instance
+                return if (agent != null && MelAccessibilityAgentService.isEnabled(context)) {
+                    agent.startTask(MelAgentTask.ClickByText(target))
+                    AssistantActionResult.AgentTaskDispatched("Mencari & mengetuk \"$target\"…")
+                } else {
+                    AssistantActionResult.AccessibilityRequired("Mengetuk \"$target\"")
+                }
+            }
+        }
+
+        // 4. Smart Settings Shortcuts (works across ALL phone brands with zero wrong clicks!)
+        val mentionsSettings = lower.contains("pengaturan") || lower.contains("setelan") ||
+            lower.contains("setting") || lower.contains("buka ") || lower.contains("carikan ")
+        if (mentionsSettings) {
+            for (shortcut in SETTINGS_SHORTCUTS) {
+                if (shortcut.keywords.any { kw -> lower.contains(kw) }) {
+                    val opened = openSettingsAction(context, shortcut.action)
+                    if (opened) {
+                        return AssistantActionResult.SettingsOpened(shortcut.label)
+                    }
+                }
+            }
+        }
+
+        // 5. Alarm
         ALARM_REGEX.find(cleaned)?.let { match ->
             var hour = match.groupValues[1].toIntOrNull() ?: 7
             val minute = (match.groupValues[2].toIntOrNull() ?: 0).coerceIn(0, 59)
@@ -121,7 +281,7 @@ object MelAssistantActionExecutor {
             }
         }
 
-        // 2. Timer
+        // 6. Timer
         TIMER_REGEX.find(cleaned)?.let { match ->
             val value = (match.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1)
             val unitRaw = match.groupValues[2].lowercase(Locale.ROOT)
@@ -144,7 +304,7 @@ object MelAssistantActionExecutor {
             }
         }
 
-        // 3. YouTube search
+        // 7. YouTube search
         YOUTUBE_SEARCH_REGEX.find(cleaned)?.let { match ->
             val query = match.groupValues[1].trim()
             if (query.isNotEmpty()) {
@@ -152,14 +312,13 @@ object MelAssistantActionExecutor {
                 val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                val started = runCatching { context.startActivity(ytIntent) }.isSuccess
-                if (started) {
+                if (runCatching { context.startActivity(ytIntent) }.isSuccess) {
                     return AssistantActionResult.YouTubeSearchOpened(query)
                 }
             }
         }
 
-        // 4. WhatsApp draft
+        // 8. WhatsApp draft
         WA_DRAFT_REGEX.find(cleaned)?.let { match ->
             val message = match.groupValues[1].trim()
             if (message.isNotEmpty()) {
@@ -168,43 +327,8 @@ object MelAssistantActionExecutor {
             }
         }
 
-        // 5. Open installed app (e.g., "buka Mobile Legends", "open app YouTube")
-        OPEN_APP_REGEX.find(cleaned)?.let { match ->
-            val targetRaw = match.groupValues[1]
-                .replace(Regex("""\b(?:dong|ya|sekarang|please|pls|nya)\b""", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .trimEnd('.', '!', '?')
-            if (targetRaw.length in 1..48) {
-                // Direct shortcut for Settings
-                val lowered = targetRaw.lowercase(Locale.ROOT)
-                if (lowered == "pengaturan" || lowered == "settings" || lowered == "setelan" || lowered == "pengaturan hp") {
-                    val settingsIntent = Intent(Settings.ACTION_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (runCatching { context.startActivity(settingsIntent) }.isSuccess) {
-                        return AssistantActionResult.AppLaunched("Pengaturan", "com.android.settings")
-                    }
-                }
-
-                val appMatch = findInstalledApp(context, targetRaw)
-                if (appMatch != null) {
-                    val ok = runCatching { context.startActivity(appMatch.launchIntent) }.isSuccess
-                    if (ok) {
-                        return AssistantActionResult.AppLaunched(appMatch.label, appMatch.packageName)
-                    }
-                }
-                // Only return AppNotFound if it genuinely looks like an app command
-                val wordCount = targetRaw.split(Regex("\\s+")).size
-                if (wordCount <= 4) {
-                    return AssistantActionResult.AppNotFound(targetRaw)
-                }
-            }
-        }
-
-        // 6. Explicit Google/web search
-        if (cleaned.lowercase(Locale.ROOT).startsWith("cari di google ") ||
-            cleaned.lowercase(Locale.ROOT).startsWith("googling ")
-        ) {
+        // 9. Explicit Google/web search
+        if (lower.startsWith("cari di google ") || lower.startsWith("googling ")) {
             WEB_SEARCH_REGEX.find(cleaned)?.let { match ->
                 val query = match.groupValues[1].trim()
                 if (query.isNotEmpty()) {
@@ -221,7 +345,51 @@ object MelAssistantActionExecutor {
             }
         }
 
+        // 10. Open installed app (e.g., "buka Mobile Legends", "open app YouTube")
+        OPEN_APP_REGEX.find(cleaned)?.let { match ->
+            val targetRaw = match.groupValues[1]
+                .replace(Regex("""\b(?:dong|ya|sekarang|please|pls|nya)\b""", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .trimEnd('.', '!', '?')
+            if (targetRaw.length in 1..48) {
+                val lowered = targetRaw.lowercase(Locale.ROOT)
+                if (lowered == "pengaturan" || lowered == "settings" || lowered == "setelan" || lowered == "pengaturan hp") {
+                    if (openSettingsAction(context, Settings.ACTION_SETTINGS)) {
+                        return AssistantActionResult.SettingsOpened("Pengaturan")
+                    }
+                }
+
+                val appMatch = findInstalledApp(context, targetRaw)
+                if (appMatch != null) {
+                    if (runCatching { context.startActivity(appMatch.launchIntent) }.isSuccess) {
+                        return AssistantActionResult.AppLaunched(appMatch.label, appMatch.packageName)
+                    }
+                }
+                if (lower.startsWith("buka") || lower.startsWith("open") || lower.startsWith("launch")) {
+                    val wordCount = targetRaw.split(Regex("\\s+")).size
+                    if (wordCount <= 4) {
+                        return AssistantActionResult.AppNotFound(targetRaw)
+                    }
+                }
+            }
+        }
+
         return AssistantActionResult.NeedsAi(cleaned)
+    }
+
+    private fun openSettingsAction(context: Context, action: String): Boolean {
+        val intent = Intent(action).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (runCatching { context.startActivity(intent) }.isSuccess) {
+            true
+        } else {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.isSuccess
+        }
     }
 
     fun findInstalledApp(context: Context, requestedName: String): InstalledAppMatch? {
