@@ -574,5 +574,32 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isDevAuth() && isValidId(broadcastId);
     }
+
+    // /appMeta/latestRelease - official app update metadata for in-app updates
+    match /appMeta/{docId} {
+      allow get: if isSignedIn() && docId == 'latestRelease';
+      allow list: if false;
+
+      allow create, update: if isDevAuth() &&
+                               docId == 'latestRelease' &&
+                               incoming().keys().hasAll(['versionCode', 'versionName', 'downloadUrl', 'changelog', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['versionCode', 'versionName', 'downloadUrl', 'changelog', 'mandatory', 'updatedAt']) &&
+                               incoming().versionCode is int &&
+                               incoming().versionCode >= 1 &&
+                               incoming().versionCode <= 1000000 &&
+                               incoming().versionName is string &&
+                               incoming().versionName.size() >= 1 &&
+                               incoming().versionName.size() <= 32 &&
+                               incoming().downloadUrl is string &&
+                               incoming().downloadUrl.size() >= 10 &&
+                               incoming().downloadUrl.size() <= 500 &&
+                               incoming().downloadUrl.matches('^https://.+') &&
+                               incoming().changelog is string &&
+                               incoming().changelog.size() <= 1000 &&
+                               (!('mandatory' in incoming()) || incoming().mandatory is bool) &&
+                               incoming().updatedAt <= request.time;
+
+      allow delete: if isDevAuth() && docId == 'latestRelease';
+    }
   }
 }

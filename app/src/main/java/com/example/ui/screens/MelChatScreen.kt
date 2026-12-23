@@ -121,6 +121,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.core.AppReleaseDoc
+import com.example.core.AppUpdateDownloadState
+import com.example.core.AppUpdateManager
 import com.example.core.ChatNotificationHelper
 import com.example.core.OwnerNotificationHelper
 import com.example.core.signOutUser
@@ -140,6 +143,7 @@ import com.example.ui.MelChatSocialViewModel
 import com.example.ui.MelViewModel
 import com.example.ui.StreamState
 import com.example.ui.components.AboutMelScreen
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.ChainOfThoughtTimeline
 import com.example.ui.components.ComposerDock
 import com.example.ui.components.CreateEditSkillDialog
@@ -176,7 +180,9 @@ import java.util.UUID
 fun MelChatScreen(
     viewModel: MelViewModel,
     pendingOpenPeerUid: String? = null,
-    onConsumePendingOpenPeer: () -> Unit = {}
+    pendingOpenAppUpdate: Boolean = false,
+    onConsumePendingOpenPeer: () -> Unit = {},
+    onConsumePendingOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -198,6 +204,20 @@ fun MelChatScreen(
     var showProfileSheet by remember { mutableStateOf(false) }
     var showMelChatOverlay by remember { mutableStateOf(false) }
     var showAboutOverlay by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateDownloadState by remember { mutableStateOf<AppUpdateDownloadState>(AppUpdateDownloadState.Idle) }
+    var isPublishingRelease by remember { mutableStateOf(false) }
+    var canInstallPackages by remember { mutableStateOf(AppUpdateManager.canRequestPackageInstalls(context)) }
+    val installedVersionCode = remember(context) { AppUpdateManager.getInstalledVersionCode(context) }
+    val installedVersionName = remember(context) { AppUpdateManager.getInstalledVersionName(context) }
+    val appUpdateDb = remember(context) {
+        val dbId = context.applicationContext.getString(R.string.firestore_database_id)
+        FirebaseFirestore.getInstance(dbId)
+    }
+    val latestRelease by remember(appUpdateDb) {
+        AppUpdateManager.observeLatestRelease(appUpdateDb)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val hasUpdateAvailable = latestRelease != null && (latestRelease?.versionCode ?: 0L) > installedVersionCode
 
     val socialViewModel: MelChatSocialViewModel = viewModel(
         key = "melchat_${viewModel.currentUserId}",
@@ -244,6 +264,20 @@ fun MelChatScreen(
         OwnerNotificationHelper.postOwnerBroadcastIfNew(context, latest)
     }
 
+    // Kirim notifikasi panel Android saat rilis APK baru tersedia di appMeta/latestRelease.
+    LaunchedEffect(latestRelease?.versionCode) {
+        val release = latestRelease ?: return@LaunchedEffect
+        OwnerNotificationHelper.postAppUpdateIfNew(context, release, installedVersionCode)
+    }
+
+    // Buka dialog pembaruan otomatis saat user mengetuk notifikasi update di panel Android.
+    LaunchedEffect(pendingOpenAppUpdate) {
+        if (pendingOpenAppUpdate) {
+            showUpdateDialog = true
+            onConsumePendingOpenUpdate()
+        }
+    }
+
     val publicProfiles by socialViewModel.publicProfiles.collectAsStateWithLifecycle()
     val dmThreads by socialViewModel.dmThreads.collectAsStateWithLifecycle()
     val activeMessages by socialViewModel.activeMessages.collectAsStateWithLifecycle()
@@ -258,6 +292,9 @@ fun MelChatScreen(
                 Lifecycle.Event.ON_START -> {
                     isAppForeground = true
                     socialViewModel.setAppInForeground(true)
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    canInstallPackages = AppUpdateManager.canRequestPackageInstalls(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isAppForeground = false
@@ -699,12 +736,23 @@ fun MelChatScreen(
                                         }
                                         .testTag("open_sidebar_button")
                                 ) {
-                                    Icon(
-                                        imageVector = MelIcons.Menu,
-                                        contentDescription = "Buka riwayat percakapan",
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    Box {
+                                        Icon(
+                                            imageVector = MelIcons.Menu,
+                                            contentDescription = "Buka riwayat percakapan",
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        if (hasUpdateAvailable) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .align(Alignment.TopEnd)
+                                                    .clip(CircleShape)
+                                                    .background(MelCyan)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             Spacer(Modifier.width(if (showMenuBtn) 4.dp else 10.dp))
@@ -1053,6 +1101,9 @@ fun MelChatScreen(
                     onOpenTools = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
                     onOpenMelChat = { showMelChatOverlay = true },
                     onOpenAbout = { showAboutOverlay = true },
+                    hasUpdateAvailable = hasUpdateAvailable,
+                    latestVersionLabel = latestRelease?.versionName.orEmpty(),
+                    onOpenUpdate = { showUpdateDialog = true },
                     onCloseDrawer = {}
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1111,6 +1162,12 @@ fun MelChatScreen(
                             onOpenAbout = {
                                 scope.launch { drawerState.close() }
                                 showAboutOverlay = true
+                            },
+                            hasUpdateAvailable = hasUpdateAvailable,
+                            latestVersionLabel = latestRelease?.versionName.orEmpty(),
+                            onOpenUpdate = {
+                                scope.launch { drawerState.close() }
+                                showUpdateDialog = true
                             },
                             onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
@@ -1276,6 +1333,77 @@ fun MelChatScreen(
     if (showAboutOverlay) {
         AboutMelScreen(
             onDismiss = { showAboutOverlay = false }
+        )
+    }
+
+    if (showUpdateDialog) {
+        AppUpdateDialog(
+            installedVersionCode = installedVersionCode,
+            installedVersionName = installedVersionName,
+            latestRelease = latestRelease,
+            downloadState = updateDownloadState,
+            canInstallPackages = canInstallPackages,
+            isDevAccount = isDevAccount,
+            isPublishingRelease = isPublishingRelease,
+            onStartDownload = { release ->
+                updateDownloadState = AppUpdateDownloadState.Downloading(0, 0f, 0f)
+                scope.launch {
+                    val result = AppUpdateManager.downloadApk(
+                        context = context,
+                        downloadUrl = release.downloadUrl,
+                        versionCode = release.versionCode,
+                        onProgress = { progress -> updateDownloadState = progress }
+                    )
+                    result.onSuccess { file ->
+                        updateDownloadState = AppUpdateDownloadState.ReadyToInstall(file)
+                        if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                            AppUpdateManager.launchApkInstaller(context, file)
+                                .onFailure { err ->
+                                    viewModel.showToast(err.message ?: "Gagal membuka installer")
+                                }
+                        } else {
+                            viewModel.showToast("Izinkan instalasi sumber ini untuk memasang APK")
+                        }
+                    }.onFailure { err ->
+                        updateDownloadState = AppUpdateDownloadState.Error(
+                            err.message ?: "Gagal mengunduh APK pembaruan."
+                        )
+                    }
+                }
+            },
+            onRequestInstallPermission = {
+                AppUpdateManager.openInstallPermissionSettings(context)
+            },
+            onInstallReadyApk = {
+                val readyFile = (updateDownloadState as? AppUpdateDownloadState.ReadyToInstall)?.apkFile
+                if (readyFile != null) {
+                    AppUpdateManager.launchApkInstaller(context, readyFile)
+                        .onFailure { err ->
+                            viewModel.showToast(err.message ?: "Gagal membuka installer Android")
+                        }
+                }
+            },
+            onPublishRelease = { vCode, vName, url, changelog, mandatory ->
+                isPublishingRelease = true
+                scope.launch {
+                    AppUpdateManager.publishLatestRelease(
+                        db = appUpdateDb,
+                        auth = Firebase.auth,
+                        versionCode = vCode,
+                        versionName = vName,
+                        downloadUrl = url,
+                        changelog = changelog,
+                        mandatory = mandatory
+                    ).onSuccess {
+                        viewModel.showToast("Pembaruan v$vName diterbitkan")
+                        showUpdateDialog = false
+                    }.onFailure { err ->
+                        viewModel.showToast(err.message ?: "Gagal menerbitkan pembaruan")
+                    }
+                    isPublishingRelease = false
+                }
+            },
+            onDismiss = { showUpdateDialog = false }
         )
     }
 }

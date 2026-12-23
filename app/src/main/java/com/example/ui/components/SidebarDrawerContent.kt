@@ -94,6 +94,9 @@ fun SidebarDrawerContent(
     onOpenTools: () -> Unit = {},
     onOpenMelChat: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    hasUpdateAvailable: Boolean = false,
+    latestVersionLabel: String = "",
+    onOpenUpdate: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -447,6 +450,78 @@ fun SidebarDrawerContent(
         }
 
         HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+
+        // In-App Update Notification Pill (visible when update available OR for DEV to manage releases)
+        if (hasUpdateAvailable) {
+            RotatingConicBorderPill(
+                gradientColors = broadcastCategoryConicColors(com.example.data.BroadcastCategory.UPDATE),
+                selected = true,
+                onClick = onOpenUpdate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sidebar_update_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = MelIcons.Sparkle,
+                        contentDescription = "Pembaruan tersedia",
+                        tint = MelCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (latestVersionLabel.isNotBlank()) "Pembaruan v$latestVersionLabel" else "Pembaruan Tersedia",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        fontFamily = PlusJakartaSansFontFamily,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MelCyan)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        } else if (isDevAccount) {
+            FluidGlassPill(
+                onClick = onOpenUpdate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sidebar_update_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = MelIcons.Sparkle,
+                        contentDescription = "Kelola rilis aplikasi",
+                        tint = MelViolet,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Rilis Pembaruan APK",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        fontFamily = PlusJakartaSansFontFamily
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
 
         // About Mel AI Footer Fluid Glass Pill
         FluidGlassPill(

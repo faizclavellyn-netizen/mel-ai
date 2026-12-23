@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.ChatNotificationHelper
+import com.example.core.OwnerNotificationHelper
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
 import com.example.data.MelAiService
@@ -38,6 +39,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     private var pendingOpenPeerUid by mutableStateOf<String?>(null)
+    private var pendingOpenAppUpdate by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,7 +53,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MelAiAppRoot(
                 pendingOpenPeerUid = pendingOpenPeerUid,
-                onConsumePendingOpenPeer = { pendingOpenPeerUid = null }
+                pendingOpenAppUpdate = pendingOpenAppUpdate,
+                onConsumePendingOpenPeer = { pendingOpenPeerUid = null },
+                onConsumePendingOpenUpdate = { pendingOpenAppUpdate = false }
             )
         }
     }
@@ -70,13 +74,19 @@ class MainActivity : ComponentActivity() {
             pendingOpenPeerUid = peerUid
             intent.removeExtra(ChatNotificationHelper.EXTRA_OPEN_MELCHAT_PEER_UID)
         }
+        if (intent?.getBooleanExtra(OwnerNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true) {
+            pendingOpenAppUpdate = true
+            intent.removeExtra(OwnerNotificationHelper.EXTRA_OPEN_APP_UPDATE)
+        }
     }
 }
 
 @Composable
 private fun MelAiAppRoot(
     pendingOpenPeerUid: String?,
-    onConsumePendingOpenPeer: () -> Unit
+    pendingOpenAppUpdate: Boolean,
+    onConsumePendingOpenPeer: () -> Unit,
+    onConsumePendingOpenUpdate: () -> Unit
 ) {
     val auth = Firebase.auth
     val context = LocalContext.current
@@ -132,7 +142,9 @@ private fun MelAiAppRoot(
                 MelChatScreen(
                     viewModel = vm,
                     pendingOpenPeerUid = pendingOpenPeerUid,
-                    onConsumePendingOpenPeer = onConsumePendingOpenPeer
+                    pendingOpenAppUpdate = pendingOpenAppUpdate,
+                    onConsumePendingOpenPeer = onConsumePendingOpenPeer,
+                    onConsumePendingOpenUpdate = onConsumePendingOpenUpdate
                 )
             }
         }

@@ -12,6 +12,8 @@ concurrency:
 jobs:
   build-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -104,3 +106,17 @@ jobs:
           name: mel-ai-release-v${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+      - name: Publish Latest GitHub Release (URL In-App Update Tetap)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Mel AI v1.0.${{ github.run_number }}
+          body: |
+            Pembaruan otomatis Mel AI v1.0.${{ github.run_number }} (build ${{ github.run_number }}).
+            Direct APK URL untuk panel Rilis DEV di Mel AI:
+            https://github.com/${{ github.repository }}/releases/latest/download/app-release.apk
+          files: app/build/outputs/apk/release/app-release.apk
+          make_latest: "true"
+

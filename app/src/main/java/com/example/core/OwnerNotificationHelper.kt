@@ -126,4 +126,61 @@ object OwnerNotificationHelper {
             )
         }
     }
+
+    const val EXTRA_OPEN_APP_UPDATE = "extra_open_app_update"
+    private const val KEY_SEEN_RELEASE_CODE = "seen_release_version_code"
+
+    /**
+     * Memposting notifikasi sistem Android saat versi APK terbaru lebih tinggi
+     * dari versi terpasang di perangkat. Ketuk notifikasi membuka dialog update in-app.
+     */
+    fun postAppUpdateIfNew(
+        context: Context,
+        release: AppReleaseDoc,
+        installedVersionCode: Long
+    ) {
+        if (release.versionCode <= installedVersionCode || release.versionName.isBlank()) return
+        if (!hasNotificationPermission(context)) return
+
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastSeenCode = prefs.getLong(KEY_SEEN_RELEASE_CODE, 0L)
+        if (release.versionCode <= lastSeenCode) return
+
+        prefs.edit().putLong(KEY_SEEN_RELEASE_CODE, release.versionCode).apply()
+        ensureChannel(context)
+
+        val title = "Pembaruan Mel AI v${release.versionName}"
+        val body = release.changelog.trim().ifBlank {
+            "Versi baru sudah tersedia. Ketuk untuk memperbarui langsung dari dalam aplikasi."
+        }
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_APP_UPDATE, true)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ("mel_update_${release.versionCode}").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(
+                ("mel_update_${release.versionCode}").hashCode(),
+                notification
+            )
+        }
+    }
 }
