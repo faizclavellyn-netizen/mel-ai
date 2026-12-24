@@ -17,11 +17,15 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
-import android.widget.RemoteViews
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.graphics.drawable.IconCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.DmThreadDoc
@@ -33,7 +37,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object ChatNotificationHelper {
-    const val CHANNEL_ID = "mel_chat_messages"
+    private const val TAG = "MelNotif"
+    // v2 channel ensures fresh HIGH importance + sound + heads-up across all OEMs.
+    const val CHANNEL_ID = "mel_chat_messages_v2"
     private const val CHANNEL_NAME = "Pesan MelChat"
     private const val CHANNEL_DESC = "Notifikasi pesan masuk MelChat dengan balasan langsung dari panel notifikasi."
     const val KEY_TEXT_REPLY = "melchat_direct_reply"
@@ -46,15 +52,21 @@ object ChatNotificationHelper {
     const val EXTRA_SENDER_USERNAME = "extra_sender_username"
 
     private const val PREFS_NAME = "mel_chat_notif_prefs"
-    private const val KEY_SEEDED = "seeded_initial_threads_v1"
+    private const val KEY_SEEDED_PREFIX = "seeded_initial_threads_v2_"
     private const val KEY_SEEN_KEYS = "seen_dm_notif_keys"
     private const val MAX_SEEN_KEYS = 80
+    private const val MEL_ACCENT_COLOR = 0xFF06B6D4.toInt()
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_NAME,
@@ -62,27 +74,37 @@ object ChatNotificationHelper {
                 ).apply {
                     description = CHANNEL_DESC
                     enableVibration(true)
+                    enableLights(true)
                     setShowBadge(true)
+                    setSound(soundUri, audioAttrs)
+                    lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
                 }
-                manager.createNotificationChannel(channel)
+                runCatching { manager.createNotificationChannel(channel) }
+                    .onFailure { Log.e(TAG, "Gagal membuat channel chat", it) }
             }
         }
     }
 
     /**
-     * Seeds existing thread timestamps on first observation so upgrading users
+     * Seeds existing thread timestamps per account on first observation so upgrading users
      * aren't flooded by old chat history as brand-new notifications.
      */
     fun seedExistingThreadsIfNeeded(context: Context, myUid: String, threads: List<DmThreadDoc>) {
+        if (myUid.isBlank()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_SEEDED, false)) return
-        val keys = threads.mapNotNull { thread ->
+        val seededKey = "$KEY_SEEDED_PREFIX$myUid"
+        if (prefs.getBoolean(seededKey, false)) return
+        val existing = prefs.getString(KEY_SEEN_KEYS, "").orEmpty()
+            .split(",")
+            .filter { it.isNotBlank() }
+        val newKeys = threads.mapNotNull { thread ->
             if (thread.id.isBlank() || thread.lastSenderId.isBlank()) null
             else threadEventKey(thread, myUid)
-        }.take(MAX_SEEN_KEYS)
+        }
+        val merged = (newKeys + existing).distinct().take(MAX_SEEN_KEYS)
         prefs.edit()
-            .putBoolean(KEY_SEEDED, true)
-            .putString(KEY_SEEN_KEYS, keys.joinToString(","))
+            .putBoolean(seededKey, true)
+            .putString(KEY_SEEN_KEYS, merged.joinToString(","))
             .apply()
     }
 
@@ -100,7 +122,10 @@ object ChatNotificationHelper {
     ) {
         if (myUid.isBlank() || thread.id.isBlank() || thread.lastSenderId.isBlank()) return
         if (thread.lastSenderId == myUid) return
-        if (!OwnerNotificationHelper.hasNotificationPermission(context)) return
+        if (!OwnerNotificationHelper.canPostNotifications(context)) {
+            Log.w(TAG, "Lewati DM ${thread.id}: izin notifikasi nonaktif")
+            return
+        }
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val eventKey = threadEventKey(thread, myUid)
@@ -110,11 +135,13 @@ object ChatNotificationHelper {
             .toMutableList()
 
         if (eventKey in seenList) return
-        seenList.add(0, eventKey)
-        prefs.edit().putString(KEY_SEEN_KEYS, seenList.take(MAX_SEEN_KEYS).joinToString(",")).apply()
 
         // Suppress popup notification only if the user is actively looking at this exact DM right now.
-        if (isViewingThisPeerInForeground) return
+        if (isViewingThisPeerInForeground) {
+            seenList.add(0, eventKey)
+            prefs.edit().putString(KEY_SEEN_KEYS, seenList.take(MAX_SEEN_KEYS).joinToString(",")).apply()
+            return
+        }
 
         ensureChannel(context)
 
@@ -126,18 +153,17 @@ object ChatNotificationHelper {
             peerProfile?.displayName?.ifBlank { "Pengguna Mel" } ?: "Pengguna Mel"
         }
         val bodyText = when (thread.lastMessageType) {
-            "image" -> thread.lastMessageText.ifBlank { "📷 Mengirim foto" }
-            "video" -> thread.lastMessageText.ifBlank { "🎥 Mengirim video" }
+            "image" -> thread.lastMessageText.ifBlank { "Mengirim foto" }
+            "video" -> thread.lastMessageText.ifBlank { "Mengirim video" }
             "skill" -> thread.lastMessageText.ifBlank { "Membagikan keahlian Agent" }
             else -> thread.lastMessageText.ifBlank { "Pesan baru" }
         }
 
         val avatarBitmap = buildCircularAvatarBitmap(
-            context = context,
             displayName = peerProfile?.displayName ?: usernameClean ?: "M",
             avatarData = peerProfile?.avatarData,
             photoUrl = peerProfile?.photoUrl,
-            sizePx = dpToPx(context, 44f)
+            sizePx = dpToPx(context, 48f)
         )
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -184,20 +210,28 @@ object ChatNotificationHelper {
             .setAllowGeneratedReplies(true)
             .build()
 
-        val customViews = RemoteViews(context.packageName, R.layout.notification_melchat).apply {
-            setImageViewBitmap(R.id.notif_avatar, avatarBitmap)
-            setTextViewText(R.id.notif_username, senderHeader)
-            setTextViewText(R.id.notif_text, bodyText)
-        }
+        // Native MessagingStyle works reliably across Samsung, Xiaomi, Oppo, Vivo, Realme, and Pixel
+        // (unlike custom RemoteViews referencing adaptive mipmaps, which some OEMs silently drop).
+        val selfPerson = Person.Builder().setName("Anda").build()
+        val senderPerson = Person.Builder()
+            .setName(senderHeader)
+            .setKey(peerUid)
+            .setIcon(IconCompat.createWithBitmap(avatarBitmap))
+            .build()
+        val msgTimeMs = thread.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+        val messagingStyle = NotificationCompat.MessagingStyle(selfPerson)
+            .addMessage(bodyText, msgTimeMs, senderPerson)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_melai)
+            .setColor(MEL_ACCENT_COLOR)
+            .setLargeIcon(avatarBitmap)
             .setContentTitle(senderHeader)
             .setContentText(bodyText)
-            .setCustomContentView(customViews)
-            .setCustomBigContentView(customViews)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setStyle(messagingStyle)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
@@ -205,11 +239,18 @@ object ChatNotificationHelper {
             .addAction(replyAction)
             .build()
 
-        runCatching {
+        val posted = runCatching {
             NotificationManagerCompat.from(context).notify(
                 notificationIdFor(thread.id),
                 notification
             )
+        }.onFailure { err ->
+            Log.e(TAG, "Gagal menampilkan notifikasi DM ${thread.id}", err)
+        }.isSuccess
+
+        if (posted) {
+            seenList.add(0, eventKey)
+            prefs.edit().putString(KEY_SEEN_KEYS, seenList.take(MAX_SEEN_KEYS).joinToString(",")).apply()
         }
     }
 
@@ -219,10 +260,11 @@ object ChatNotificationHelper {
         peerUsernameHeader: String,
         replyText: String
     ) {
-        if (!OwnerNotificationHelper.hasNotificationPermission(context)) return
+        if (!OwnerNotificationHelper.canPostNotifications(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_melai)
+            .setColor(MEL_ACCENT_COLOR)
             .setContentTitle(peerUsernameHeader)
             .setContentText("Anda: $replyText")
             .setSilent(true)
@@ -233,6 +275,8 @@ object ChatNotificationHelper {
                 notificationIdFor(threadId),
                 notification
             )
+        }.onFailure { err ->
+            Log.e(TAG, "Gagal memperbarui notifikasi balasan $threadId", err)
         }
     }
 
@@ -249,7 +293,6 @@ object ChatNotificationHelper {
         (dp * context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
 
     private suspend fun buildCircularAvatarBitmap(
-        context: Context,
         displayName: String,
         avatarData: String?,
         photoUrl: String?,
@@ -294,7 +337,6 @@ object ChatNotificationHelper {
         canvas.drawOval(rectF, paint)
         paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
 
-        // Center-crop square source bounds
         val minSide = minOf(source.width, source.height)
         val left = (source.width - minSide) / 2
         val top = (source.height - minSide) / 2

@@ -125,6 +125,7 @@ import com.example.core.AppReleaseDoc
 import com.example.core.AppUpdateDownloadState
 import com.example.core.AppUpdateManager
 import com.example.core.ChatNotificationHelper
+import com.example.core.MelNotificationSyncJobService
 import com.example.core.OwnerNotificationHelper
 import com.example.core.signOutUser
 import com.example.data.AgentConnectorId
@@ -279,9 +280,18 @@ fun MelChatScreen(
         ownerBroadcasts.firstOrNull { it.id !in socialUiState.dismissedBroadcastIds }
     }
 
+    var hasNotifPermission by remember {
+        mutableStateOf(OwnerNotificationHelper.canPostNotifications(context))
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* handled gracefully via OwnerNotificationHelper.hasNotificationPermission */ }
+    ) {
+        hasNotifPermission = OwnerNotificationHelper.canPostNotifications(context)
+        if (hasNotifPermission) {
+            MelNotificationSyncJobService.schedule(context)
+        }
+    }
 
     val assistantMicPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -295,6 +305,10 @@ fun MelChatScreen(
     LaunchedEffect(context) {
         OwnerNotificationHelper.ensureChannel(context)
         ChatNotificationHelper.ensureChannel(context)
+        hasNotifPermission = OwnerNotificationHelper.canPostNotifications(context)
+        if (hasNotifPermission) {
+            MelNotificationSyncJobService.schedule(context)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             OwnerNotificationHelper.shouldPromptNotificationPermission(context)
         ) {
@@ -304,13 +318,15 @@ fun MelChatScreen(
     }
 
     // Kirim notifikasi panel Android untuk broadcast resmi owner/DEV (update, server, info).
-    LaunchedEffect(ownerBroadcasts.firstOrNull()?.id) {
+    LaunchedEffect(ownerBroadcasts.firstOrNull()?.id, hasNotifPermission) {
+        if (!hasNotifPermission) return@LaunchedEffect
         val latest = ownerBroadcasts.firstOrNull() ?: return@LaunchedEffect
         OwnerNotificationHelper.postOwnerBroadcastIfNew(context, latest)
     }
 
     // Kirim notifikasi panel Android saat rilis APK baru tersedia di appMeta/latestRelease.
-    LaunchedEffect(latestRelease?.versionCode) {
+    LaunchedEffect(latestRelease?.versionCode, hasNotifPermission) {
+        if (!hasNotifPermission) return@LaunchedEffect
         val release = latestRelease ?: return@LaunchedEffect
         OwnerNotificationHelper.postAppUpdateIfNew(context, release, installedVersionCode)
     }
@@ -344,6 +360,11 @@ fun MelChatScreen(
                     isDefaultAssistant = MelAssistantHelper.isDefaultDigitalAssistant(context)
                     isAccessibilityAgentEnabled = MelAccessibilityAgentService.isEnabled(context)
                     hasAssistantMicPermission = MelAssistantHelper.hasRecordAudioPermission(context)
+                    val notifNow = OwnerNotificationHelper.canPostNotifications(context)
+                    hasNotifPermission = notifNow
+                    if (notifNow) {
+                        MelNotificationSyncJobService.schedule(context)
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isAppForeground = false
@@ -376,8 +397,8 @@ fun MelChatScreen(
     }
 
     // Post rich Android system notifications for incoming MelChat DMs with circular avatar & direct reply
-    LaunchedEffect(dmThreads, publicProfiles, showMelChatOverlay, socialUiState.activePeerUid, isAppForeground) {
-        if (dmThreads.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(dmThreads, publicProfiles, showMelChatOverlay, socialUiState.activePeerUid, isAppForeground, hasNotifPermission) {
+        if (!hasNotifPermission || dmThreads.isEmpty()) return@LaunchedEffect
         if (!seededChatNotifs) {
             ChatNotificationHelper.seedExistingThreadsIfNeeded(context, viewModel.currentUserId, dmThreads)
             seededChatNotifs = true
