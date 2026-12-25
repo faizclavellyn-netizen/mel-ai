@@ -6,13 +6,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -46,7 +46,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -76,15 +75,15 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.core.attemptAutoSignIn
 import com.example.core.onGoogleSignInClicked
-import com.example.ui.components.AuthDivider
-import com.example.ui.components.AuthInfoDialog
-import com.example.ui.components.AuthInteriorField
 import com.example.ui.components.AuthSegmentedTabs
 import com.example.ui.components.AuthTabMode
+import com.example.ui.components.FluidGlassCircleButton
+import com.example.ui.components.FluidGlassPill
 import com.example.ui.components.GoogleLogoGlyph
 import com.example.ui.components.LiquidBackdrop
 import com.example.ui.components.MelAuthBlobGlyph
 import com.example.ui.components.MelCoinIcon
+import com.example.ui.components.fluidGlass
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
 import com.example.ui.theme.MelTheme
@@ -125,8 +124,9 @@ fun AuthScreen(
     var blobHappy by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
 
-    var showHelpDialog by remember { mutableStateOf(false) }
-    var showTermsDialog by remember { mutableStateOf(false) }
+    // Inline expandable info (zero popup dialogs on the login screen)
+    var showInlineHelp by remember { mutableStateOf(false) }
+    var showInlineTerms by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         entered = true
@@ -155,20 +155,15 @@ fun AuthScreen(
         }
     }
 
-    val cardAlpha by animateFloatAsState(
+    val contentAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(260),
-        label = "card_alpha"
+        animationSpec = tween(320),
+        label = "auth_alpha"
     )
-    val cardScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.95f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
-        label = "card_scale"
-    )
-    val cardTranslateY by animateFloatAsState(
-        targetValue = if (entered) 0f else 14f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
-        label = "card_ty"
+    val contentTranslateY by animateFloatAsState(
+        targetValue = if (entered) 0f else 18f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+        label = "auth_ty"
     )
 
     fun startGoogleAuth(validateTerms: Boolean) {
@@ -209,13 +204,26 @@ fun AuthScreen(
         )
     }
 
-    val cardShape = RoundedCornerShape(26.dp)
-    val specularBorder = Brush.linearGradient(
-        colors = listOf(colors.borderStrong, colors.borderHairline, colors.borderSubtle)
-    )
-
     Box(modifier = Modifier.fillMaxSize()) {
+        // Full-bleed ambient liquid canvas — no modal popup card
         LiquidBackdrop(isAgentMode = false)
+
+        // Subtle atmospheric top aura behind the MelAI character
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            MelCyan.copy(alpha = if (colors.isDark) 0.18f else 0.14f),
+                            MelViolet.copy(alpha = if (colors.isDark) 0.12f else 0.08f),
+                            Color.Transparent
+                        ),
+                        radius = 760f
+                    )
+                )
+        )
 
         Column(
             modifier = Modifier
@@ -223,23 +231,22 @@ fun AuthScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
         ) {
-            // Top bar with subtle brand pill & theme switcher
+            // Minimal edge-to-edge top bar with Liquid Glass pills
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.glassSurface,
-                    modifier = Modifier.border(1.dp, colors.borderHairline, CircleShape)
+                FluidGlassPill(
+                    selected = false,
+                    chromaticRim = true
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -259,527 +266,552 @@ fun AuthScreen(
                     }
                 }
 
-                IconButton(
+                FluidGlassCircleButton(
                     onClick = onToggleTheme,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.glassSurface)
-                        .border(1.dp, colors.borderHairline, CircleShape)
-                        .testTag("auth_theme_toggle")
+                    visualSize = 42.dp,
+                    modifier = Modifier.testTag("auth_theme_toggle")
                 ) {
                     Icon(
                         imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = if (isDarkTheme) "Ganti ke mode terang" else "Ganti ke mode gelap",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
 
-            // Centered scrollable modal card (faithful to HTML .auth-modal)
+            // Open, breathable full-screen auth layout (ZERO popup card)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .graphicsLayer {
+                        alpha = contentAlpha
+                        translationY = contentTranslateY.dp.toPx()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    shape = cardShape,
-                    color = colors.glassMenu,
-                    shadowElevation = if (colors.isDark) 0.dp else 14.dp,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 396.dp)
-                        .graphicsLayer {
-                            alpha = cardAlpha
-                            scaleX = cardScale
-                            scaleY = cardScale
-                            translationY = cardTranslateY.dp.toPx()
-                        }
-                        .border(1.dp, specularBorder, cardShape)
+                        .widthIn(max = 420.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Spacer(Modifier.height(28.dp))
+
+                    // Hero character blob floating directly on the open canvas
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(92.dp)
                     ) {
-                        // .auth-head
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            MelCyan.copy(alpha = if (colors.isDark) 0.28f else 0.18f),
+                                            MelViolet.copy(alpha = if (colors.isDark) 0.18f else 0.10f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+                        MelAuthBlobGlyph(
+                            isThinking = isLoading || isCheckingSession,
+                            isHappy = blobHappy,
+                            onTap = { blobHappy = true },
+                            size = 64.dp
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith
+                                (fadeOut(tween(140)) + slideOutVertically { -it / 8 })
+                        },
+                        label = "auth_hero_title"
+                    ) { tab ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            MelAuthBlobGlyph(
-                                isThinking = isLoading || isCheckingSession,
-                                isHappy = blobHappy,
-                                onTap = { blobHappy = true },
-                                size = 46.dp
-                            )
-
                             Text(
-                                text = if (activeTab == AuthTabMode.LOGIN) {
+                                text = if (tab == AuthTabMode.LOGIN) {
                                     "Masuk ke Mel AI"
                                 } else {
-                                    "Buat akun Mel AI"
+                                    "Mulai dengan Mel AI"
                                 },
                                 style = TextStyle(
                                     fontFamily = NewsreaderFontFamily,
-                                    fontSize = 26.sp,
+                                    fontSize = 34.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.textPrimary,
-                                    letterSpacing = (-0.5).sp
+                                    letterSpacing = (-0.8).sp
                                 ),
                                 textAlign = TextAlign.Center
                             )
 
                             Text(
-                                text = if (activeTab == AuthTabMode.LOGIN) {
-                                    "Simpan riwayat percakapan dan akses saldo Mel Coin kamu."
+                                text = if (tab == AuthTabMode.LOGIN) {
+                                    "Asisten AI & MelChat tersinkronisasi aman di satu akun Google."
                                 } else {
-                                    "Mulai gratis dengan 5.000 Mel Coin dan sinkronisasi cloud."
+                                    "Gratis 5.000 Mel Coin untuk Percakapan, Agent & sinkronisasi cloud."
                                 },
                                 fontFamily = PlusJakartaSansFontFamily,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = colors.textSecondary,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         }
+                    }
 
-                        // .auth-tabs
-                        AuthSegmentedTabs(
-                            selectedTab = activeTab,
-                            onSelectTab = { next ->
-                                activeTab = next
-                                errorMessage = null
+                    Spacer(Modifier.height(30.dp))
+
+                    // Draggable Optical Liquid Glass Segmented Pill (Masuk <-> Daftar)
+                    AuthSegmentedTabs(
+                        selectedTab = activeTab,
+                        onSelectTab = { next ->
+                            activeTab = next
+                            errorMessage = null
+                            showInlineHelp = false
+                            showInlineTerms = false
+                        }
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    // Tab-specific minimal open-canvas controls
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 8 }) togetherWith
+                                (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 10 })
+                        },
+                        label = "auth_mode_fields"
+                    ) { tab ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (tab == AuthTabMode.REGISTER) {
+                                // Clean Liquid Glass capsule input for optional display name
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .fluidGlass(
+                                            shape = CircleShape,
+                                            selected = nameFocused,
+                                            accentTint = if (nameFocused) MelCyan else null,
+                                            chromaticRim = nameFocused,
+                                            cornerRadiusDp = 999.dp
+                                        )
+                                        .padding(horizontal = 18.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonOutline,
+                                        contentDescription = null,
+                                        tint = if (nameFocused) MelCyan else colors.textMuted,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (displayNameInput.isEmpty()) {
+                                            Text(
+                                                text = "Nama tampilan (opsional)",
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontSize = 14.sp,
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = displayNameInput,
+                                            onValueChange = { displayNameInput = it.take(120) },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontSize = 14.sp,
+                                                color = colors.textPrimary
+                                            ),
+                                            cursorBrush = SolidColor(colors.textPrimary),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { nameFocused = it.isFocused }
+                                                .testTag("auth_name_input")
+                                        )
+                                    }
+                                }
+
+                                // Compact inline bonus pill
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .fluidGlass(shape = CircleShape, cornerRadiusDp = 999.dp)
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    MelCoinIcon(size = 18.dp)
+                                    Text(
+                                        text = "Bonus 5.000 Mel Coin aktif otomatis",
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            } else {
+                                // Subtle flat feature strip — no stacked popup boxes
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VerifiedUser,
+                                            contentDescription = null,
+                                            tint = colors.ok,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Google OAuth 2.0",
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontSize = 12.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(3.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.textMuted.copy(alpha = 0.5f))
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDone,
+                                            contentDescription = null,
+                                            tint = MelViolet,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Sinkronisasi Cloud",
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontSize = 12.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
+                    }
 
-                        // .google-auth-btn (glass surface matching HTML)
-                        Surface(
-                            onClick = { startGoogleAuth(validateTerms = activeTab == AuthTabMode.REGISTER) },
-                            enabled = !isLoading && !isCheckingSession,
-                            shape = RoundedCornerShape(14.dp),
-                            color = colors.glassSurface,
-                            shadowElevation = if (colors.isDark) 0.dp else 4.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
-                                .testTag("google_sign_in_button")
+                    Spacer(Modifier.height(22.dp))
+
+                    // Primary Liquid Glass Google Auth Pill
+                    FluidGlassPill(
+                        selected = true,
+                        chromaticRim = true,
+                        accentTint = MelCyan,
+                        onClick = {
+                            if (!isLoading && !isCheckingSession) {
+                                startGoogleAuth(validateTerms = activeTab == AuthTabMode.REGISTER)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("google_sign_in_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (isLoading || isCheckingSession) {
+                                CircularProgressIndicator(
+                                    color = colors.textPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (isCheckingSession) "Memeriksa sesi…" else "Menghubungkan…",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                            } else {
+                                GoogleLogoGlyph(modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(11.dp))
+                                Text(
+                                    text = if (activeTab == AuthTabMode.LOGIN) {
+                                        "Lanjutkan dengan Google"
+                                    } else {
+                                        "Daftar dengan Google"
+                                    },
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Secondary solid high-contrast submit CTA pill
+                    Surface(
+                        onClick = { startGoogleAuth(validateTerms = activeTab == AuthTabMode.REGISTER) },
+                        enabled = !isLoading && !isCheckingSession,
+                        shape = CircleShape,
+                        color = colors.accentSolid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("auth_submit_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Text(
+                                text = if (activeTab == AuthTabMode.LOGIN) "Masuk Sekarang" else "Buat Akun Baru",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textInverse
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Remember / Terms row directly on open canvas
+                    if (activeTab == AuthTabMode.LOGIN) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                if (isLoading || isCheckingSession) {
-                                    CircularProgressIndicator(
-                                        color = colors.textPrimary,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = if (isCheckingSession) "Memeriksa sesi…" else "Menghubungkan…",
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.textPrimary
-                                    )
-                                } else {
-                                    GoogleLogoGlyph(modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = if (activeTab == AuthTabMode.LOGIN) {
-                                            "Lanjutkan dengan Google"
-                                        } else {
-                                            "Daftar dengan Google"
-                                        },
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.textPrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        // .auth-divider
-                        AuthDivider(
-                            text = if (activeTab == AuthTabMode.LOGIN) {
-                                "detail akses akun"
-                            } else {
-                                "lengkapi profil baru"
-                            }
-                        )
-
-                        // Interior login/register form panel (matching HTML .auth-form rhythm)
-                        AnimatedContent(
-                            targetState = activeTab,
-                            transitionSpec = {
-                                (fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 8 }) togetherWith
-                                    (fadeOut(tween(150)) + slideOutVertically(tween(160)) { -it / 10 })
-                            },
-                            label = "auth_interior_switch"
-                        ) { tab ->
-                            if (tab == AuthTabMode.LOGIN) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    AuthInteriorField(
-                                        label = "Metode autentikasi",
-                                        leading = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.VerifiedUser,
-                                                contentDescription = "Keamanan akun",
-                                                tint = colors.ok,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        },
-                                        title = "Akun Google (OAuth 2.0)",
-                                        subtitle = "Terverifikasi melalui Credential Manager",
-                                        trailing = {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = colors.ok.copy(alpha = 0.14f)
-                                            ) {
-                                                Text(
-                                                    text = "Aman",
-                                                    fontFamily = PlusJakartaSansFontFamily,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = colors.ok,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    )
-
-                                    AuthInteriorField(
-                                        label = "Sinkronisasi cloud",
-                                        leading = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CloudDone,
-                                                contentDescription = "Sinkronisasi cloud",
-                                                tint = MelViolet,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        },
-                                        title = "Percakapan & saldo Mel Coin",
-                                        subtitle = "Tersimpan otomatis di semua perangkat"
-                                    )
-
-                                    // .auth-row-meta
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    rememberSession = !rememberSession
-                                                    prefs.edit().putBoolean(KEY_REMEMBER_SESSION, rememberSession).apply()
-                                                }
-                                                .padding(end = 6.dp)
-                                                .testTag("auth_remember_checkbox")
-                                        ) {
-                                            Checkbox(
-                                                checked = rememberSession,
-                                                onCheckedChange = { checked ->
-                                                    rememberSession = checked
-                                                    prefs.edit().putBoolean(KEY_REMEMBER_SESSION, checked).apply()
-                                                },
-                                                colors = CheckboxDefaults.colors(
-                                                    checkedColor = colors.accentSolid,
-                                                    checkmarkColor = colors.textInverse,
-                                                    uncheckedColor = colors.textMuted
-                                                ),
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Ingat saya",
-                                                fontFamily = PlusJakartaSansFontFamily,
-                                                fontSize = 12.5.sp,
-                                                color = colors.textSecondary
-                                            )
-                                        }
-
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { showHelpDialog = true }
-                                                .padding(horizontal = 6.dp)
-                                                .testTag("auth_forgot_link")
-                                        ) {
-                                            Text(
-                                                text = "Bantuan masuk?",
-                                                fontFamily = PlusJakartaSansFontFamily,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = colors.textSecondary,
-                                                textDecoration = TextDecoration.Underline
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    // Editable Nama Tampilan input matching HTML #authNameField
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Nama tampilan (opsional)",
-                                            fontFamily = PlusJakartaSansFontFamily,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.textSecondary,
-                                            modifier = Modifier.padding(start = 2.dp)
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(if (nameFocused) colors.glassSurface else colors.bgHover)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (nameFocused) colors.borderStrong else colors.borderSubtle,
-                                                    shape = RoundedCornerShape(12.dp)
-                                                )
-                                                .padding(horizontal = 12.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PersonOutline,
-                                                contentDescription = null,
-                                                tint = colors.textMuted,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                if (displayNameInput.isEmpty()) {
-                                                    Text(
-                                                        text = "Mis. Raka Pratama",
-                                                        fontFamily = PlusJakartaSansFontFamily,
-                                                        fontSize = 13.5.sp,
-                                                        color = colors.textMuted
-                                                    )
-                                                }
-                                                BasicTextField(
-                                                    value = displayNameInput,
-                                                    onValueChange = { displayNameInput = it.take(120) },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(
-                                                        fontFamily = PlusJakartaSansFontFamily,
-                                                        fontSize = 13.5.sp,
-                                                        color = colors.textPrimary
-                                                    ),
-                                                    cursorBrush = SolidColor(colors.textPrimary),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .onFocusChanged { nameFocused = it.isFocused }
-                                                        .testTag("auth_name_input")
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    AuthInteriorField(
-                                        label = "Bonus pengguna baru",
-                                        leading = { MelCoinIcon(size = 22.dp) },
-                                        title = "5.000 Mel Coin gratis",
-                                        subtitle = "Langsung aktif untuk Percakapan & Agent",
-                                        trailing = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Aktif otomatis",
-                                                tint = colors.ok,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    )
-
-                                    // Terms checkbox row
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    acceptedTerms = !acceptedTerms
-                                                    if (acceptedTerms) errorMessage = null
-                                                }
-                                                .padding(end = 6.dp)
-                                                .testTag("auth_terms_checkbox")
-                                        ) {
-                                            Checkbox(
-                                                checked = acceptedTerms,
-                                                onCheckedChange = { checked ->
-                                                    acceptedTerms = checked
-                                                    if (checked) errorMessage = null
-                                                },
-                                                colors = CheckboxDefaults.colors(
-                                                    checkedColor = colors.accentSolid,
-                                                    checkmarkColor = colors.textInverse,
-                                                    uncheckedColor = colors.textMuted
-                                                ),
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Setuju Ketentuan & Privasi",
-                                                fontFamily = PlusJakartaSansFontFamily,
-                                                fontSize = 12.5.sp,
-                                                color = colors.textSecondary
-                                            )
-                                        }
-
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { showTermsDialog = true }
-                                                .padding(horizontal = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Baca",
-                                                fontFamily = PlusJakartaSansFontFamily,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = colors.textSecondary,
-                                                textDecoration = TextDecoration.Underline
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // .auth-error
-                        AnimatedVisibility(
-                            visible = !errorMessage.isNullOrBlank(),
-                            enter = fadeIn(tween(180)) + slideInVertically { -it / 4 },
-                            exit = fadeOut(tween(120))
-                        ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                fontFamily = PlusJakartaSansFontFamily,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = colors.danger,
-                                textAlign = TextAlign.Center,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.danger.copy(alpha = 0.08f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        rememberSession = !rememberSession
+                                        prefs.edit().putBoolean(KEY_REMEMBER_SESSION, rememberSession).apply()
+                                    }
+                                    .padding(end = 6.dp)
+                                    .testTag("auth_remember_checkbox")
+                            ) {
+                                Checkbox(
+                                    checked = rememberSession,
+                                    onCheckedChange = { checked ->
+                                        rememberSession = checked
+                                        prefs.edit().putBoolean(KEY_REMEMBER_SESSION, checked).apply()
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = colors.accentSolid,
+                                        checkmarkColor = colors.textInverse,
+                                        uncheckedColor = colors.textMuted
+                                    ),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Ingat saya",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
 
-                        // .auth-submit-btn
-                        Surface(
-                            onClick = { startGoogleAuth(validateTerms = activeTab == AuthTabMode.REGISTER) },
-                            enabled = !isLoading && !isCheckingSession,
-                            shape = RoundedCornerShape(14.dp),
-                            color = colors.accentSolid,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("auth_submit_button")
-                        ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showInlineHelp = !showInlineHelp }
+                                    .padding(horizontal = 6.dp)
+                                    .testTag("auth_forgot_link")
                             ) {
-                                if (isLoading || isCheckingSession) {
-                                    CircularProgressIndicator(
-                                        color = colors.textInverse,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = if (activeTab == AuthTabMode.LOGIN) "Masuk" else "Daftar Sekarang",
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textInverse
-                                    )
-                                }
+                                Text(
+                                    text = if (showInlineHelp) "Tutup bantuan" else "Bantuan masuk?",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textSecondary,
+                                    textDecoration = TextDecoration.Underline
+                                )
                             }
                         }
 
-                        // .auth-note
+                        AnimatedVisibility(
+                            visible = showInlineHelp,
+                            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                        ) {
+                            Text(
+                                text = "Mel AI memakai autentikasi Google (OAuth 2.0) tanpa kata sandi terpisah. Pastikan koneksi internet aktif dan akun Google sudah terdaftar di HP ini, lalu ketuk Lanjutkan dengan Google.",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textSecondary,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .fluidGlass(shape = RoundedCornerShape(16.dp), cornerRadiusDp = 16.dp)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        acceptedTerms = !acceptedTerms
+                                        if (acceptedTerms) errorMessage = null
+                                    }
+                                    .padding(end = 6.dp)
+                                    .testTag("auth_terms_checkbox")
+                            ) {
+                                Checkbox(
+                                    checked = acceptedTerms,
+                                    onCheckedChange = { checked ->
+                                        acceptedTerms = checked
+                                        if (checked) errorMessage = null
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = colors.accentSolid,
+                                        checkmarkColor = colors.textInverse,
+                                        uncheckedColor = colors.textMuted
+                                    ),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Setuju Ketentuan & Privasi",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showInlineTerms = !showInlineTerms }
+                                    .padding(horizontal = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (showInlineTerms) "Tutup" else "Baca",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textSecondary,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = showInlineTerms,
+                            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                        ) {
+                            Text(
+                                text = "Riwayat percakapan, tema, dan saldo Mel Coin tersimpan pribadi berdasarkan akun Google kamu. Lampiran hanya diproses untuk permintaan AI yang sedang aktif, dan kamu dapat keluar kapan saja.",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textSecondary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .fluidGlass(shape = RoundedCornerShape(16.dp), cornerRadiusDp = 16.dp)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+
+                    // Inline error banner
+                    AnimatedVisibility(
+                        visible = !errorMessage.isNullOrBlank(),
+                        enter = fadeIn(tween(180)) + slideInVertically { -it / 4 },
+                        exit = fadeOut(tween(120))
+                    ) {
                         Text(
-                            text = "Masuk aman menggunakan akun Google & Firebase Auth — kata sandi tidak pernah disimpan di aplikasi ini.",
+                            text = errorMessage.orEmpty(),
                             fontFamily = PlusJakartaSansFontFamily,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = colors.textMuted,
-                            textAlign = TextAlign.Center
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = colors.danger,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.danger.copy(alpha = 0.10f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
-
-                Text(
-                    text = "©2028 MEL AI | RIZVERSE.ID",
-                    fontFamily = PlusJakartaSansFontFamily,
-                    fontSize = 10.5.sp,
-                    color = colors.textMuted,
-                    letterSpacing = 0.6.sp
-                )
+                // Bottom footer anchored cleanly at the edge of the open canvas
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 28.dp, bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "Kata sandi Google tidak pernah disimpan di aplikasi ini.",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 11.sp,
+                        color = colors.textMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "©2028 MEL AI | RIZVERSE.ID",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 10.5.sp,
+                        color = colors.textMuted.copy(alpha = 0.8f),
+                        letterSpacing = 0.8.sp
+                    )
+                }
             }
         }
-    }
-
-    if (showHelpDialog) {
-        AuthInfoDialog(
-            title = "Bantuan Masuk Mel AI",
-            paragraphs = listOf(
-                "Mel AI menggunakan autentikasi Google (OAuth 2.0) untuk keamanan terbaik tanpa perlu menghafal kata sandi baru.",
-                "Jika kamu mengalami kendala saat masuk, pastikan koneksi internet aktif, akun Google sudah terdaftar di perangkat, lalu tekan \"Lanjutkan dengan Google\".",
-                "Jika lupa kata sandi akun Google, kamu dapat memulihkannya langsung melalui halaman pemulihan akun Google."
-            ),
-            onDismiss = { showHelpDialog = false }
-        )
-    }
-
-    if (showTermsDialog) {
-        AuthInfoDialog(
-            title = "Ketentuan & Privasi",
-            paragraphs = listOf(
-                "Riwayat percakapan, preferensi model, tema, dan saldo Mel Coin disimpan secara pribadi berdasarkan akun Google kamu.",
-                "Akun lain tidak dapat membaca atau mengubah percakapanmu. Kamu dapat keluar atau menghapus percakapan kapan saja dari dalam aplikasi.",
-                "Lampiran gambar atau berkas yang kamu kirim hanya digunakan untuk memproses permintaan AI yang sedang aktif."
-            ),
-            onDismiss = { showTermsDialog = false }
-        )
     }
 }

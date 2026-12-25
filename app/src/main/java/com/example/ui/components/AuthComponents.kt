@@ -281,33 +281,31 @@ fun AuthSegmentedTabs(
     onSelectTab: (AuthTabMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = MelTheme.colors
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.bgHover)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        AuthSegmentTabItem(
-            label = "Masuk",
-            selected = selectedTab == AuthTabMode.LOGIN,
-            onClick = { onSelectTab(AuthTabMode.LOGIN) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("auth_tab_login")
-        )
-        AuthSegmentTabItem(
-            label = "Daftar",
-            selected = selectedTab == AuthTabMode.REGISTER,
-            onClick = { onSelectTab(AuthTabMode.REGISTER) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("auth_tab_register")
+    val segments = remember {
+        listOf(
+            LiquidGlassSegment(
+                label = "Masuk",
+                accentTint = MelCyan,
+                testTag = "auth_tab_login"
+            ),
+            LiquidGlassSegment(
+                label = "Daftar",
+                accentTint = MelViolet,
+                testTag = "auth_tab_register"
+            )
         )
     }
+
+    LiquidGlassDraggablePill(
+        segments = segments,
+        selectedIndex = if (selectedTab == AuthTabMode.REGISTER) 1 else 0,
+        onSelect = { idx ->
+            onSelectTab(if (idx == 1) AuthTabMode.REGISTER else AuthTabMode.LOGIN)
+        },
+        modifier = modifier.fillMaxWidth(),
+        height = 48.dp,
+        fontSize = 13.5.sp
+    )
 }
 
 @Composable

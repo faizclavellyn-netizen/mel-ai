@@ -551,61 +551,43 @@ private fun MelChatHubContent(
             }
         }
 
-        // Fluid Clear-Glass Pill Tabs
-        Row(
+        // Draggable Optical Liquid Glass Pill Tabs (slide finger left/right or tap)
+        val tabEntries = remember { MelChatTab.entries }
+        val selectedTabIndex = tabEntries.indexOf(selectedTab).coerceAtLeast(0)
+        val tabSegments = tabEntries.map { tab ->
+            val shortLabel = when (tab) {
+                MelChatTab.INBOX -> "Pesan"
+                MelChatTab.REQUESTS -> "Minta"
+                MelChatTab.NOTIFICATIONS -> "Notif"
+                MelChatTab.EXPLORE -> "Cari"
+                MelChatTab.FRIENDS -> "Kontak"
+            }
+            val badgeCount = when (tab) {
+                MelChatTab.REQUESTS -> requestThreads.size
+                MelChatTab.NOTIFICATIONS -> notifications.size + ownerBroadcasts.size
+                else -> 0
+            }
+            val badgeColor = if (tab == MelChatTab.REQUESTS) colors.danger else MelViolet
+            LiquidGlassSegment(
+                label = shortLabel,
+                badgeCount = badgeCount,
+                badgeColor = badgeColor,
+                accentTint = MelCyan,
+                testTag = "melchat_tab_${tab.name.lowercase()}"
+            )
+        }
+        LiquidGlassDraggablePill(
+            segments = tabSegments,
+            selectedIndex = selectedTabIndex,
+            onSelect = { idx ->
+                tabEntries.getOrNull(idx)?.let(onSelectTab)
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MelChatTab.entries.forEach { tab ->
-                val selected = selectedTab == tab
-                val badgeCount = when (tab) {
-                    MelChatTab.REQUESTS -> requestThreads.size
-                    MelChatTab.NOTIFICATIONS -> notifications.size + ownerBroadcasts.size
-                    else -> 0
-                }
-                FluidGlassPill(
-                    selected = selected,
-                    accentTint = if (selected) MelCyan else null,
-                    compactVisual = true,
-                    shadowElevation = if (selected) 7.dp else 2.dp,
-                    onClick = { onSelectTab(tab) },
-                    modifier = Modifier.testTag("melchat_tab_${tab.name.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = tab.label,
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = if (selected) colors.textPrimary else colors.textSecondary
-                        )
-                        if (badgeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (tab == MelChatTab.REQUESTS) colors.danger else MelViolet)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            height = 44.dp,
+            fontSize = 11.5.sp
+        )
 
         HorizontalDivider(color = colors.borderSubtle)
 

@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,17 +41,21 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.MelTheme
 
 /**
- * Clean translucent Fluid Liquid Glass modifier modeled after diagonal dual-arc
- * specular crystal rims: clear neutral frost fill with crisp bright glossy lines
- * along top-left and bottom-right edges fading softly through mid-edges.
+ * Optical Liquid Glass modifier inspired by convex glass lenses:
+ * - Translucent smoky/frosted body with subtle inner caustic bounce glow
+ * - Double-beveled bezel (outer soft rim + crisp inner Fresnel specular edge)
+ * - Curved top specular crescent sheen
+ * - Whisper-thin prismatic chromatic dispersion rim (cyan / violet / amber / rose)
+ *   on selected / lens surfaces.
  */
 @Composable
 fun Modifier.fluidGlass(
     shape: Shape = CircleShape,
     selected: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") accentTint: Color? = null,
+    accentTint: Color? = null,
     overDarkMedia: Boolean = false,
     frostedOverlay: Boolean = false,
+    chromaticRim: Boolean = selected,
     @Suppress("UNUSED_PARAMETER") shadowElevation: Dp = 0.dp,
     cornerRadiusDp: Dp = 999.dp
 ): Modifier {
@@ -61,75 +63,75 @@ fun Modifier.fluidGlass(
     val density = LocalDensity.current
 
     val fillBrush = when {
-        overDarkMedia -> Brush.linearGradient(
+        overDarkMedia -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f))
+                listOf(Color.White.copy(alpha = 0.24f), Color.Black.copy(alpha = 0.34f))
             } else {
-                listOf(Color.White.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.24f))
+                listOf(Color.White.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.26f))
             }
         )
         frostedOverlay && isDark -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color(0xFF252834).copy(alpha = 0.90f), Color(0xFF141720).copy(alpha = 0.86f))
+                listOf(Color(0xFF282C3A).copy(alpha = 0.90f), Color(0xFF141722).copy(alpha = 0.86f))
             } else {
-                listOf(Color(0xFF1C1F2A).copy(alpha = 0.86f), Color(0xFF11131B).copy(alpha = 0.82f))
+                listOf(Color(0xFF1E212E).copy(alpha = 0.86f), Color(0xFF10121A).copy(alpha = 0.82f))
             }
         )
         frostedOverlay -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.94f), Color(0xFFF3F6FC).copy(alpha = 0.88f))
+                listOf(Color.White.copy(alpha = 0.95f), Color(0xFFEEF3FC).copy(alpha = 0.88f))
             } else {
-                listOf(Color.White.copy(alpha = 0.88f), Color(0xFFF0F3FA).copy(alpha = 0.80f))
+                listOf(Color.White.copy(alpha = 0.88f), Color(0xFFECF1FA).copy(alpha = 0.80f))
             }
         )
-        isDark -> Brush.linearGradient(
+        isDark -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.08f))
+                listOf(Color.White.copy(alpha = 0.20f), Color(0xFF0E1018).copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
             } else {
-                listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.04f))
+                listOf(Color.White.copy(alpha = 0.11f), Color(0xFF0C0E14).copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))
             }
         )
-        else -> Brush.linearGradient(
+        else -> Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.60f))
+                listOf(Color.White.copy(alpha = 0.90f), Color(0xFFF1F5FD).copy(alpha = 0.64f), Color.White.copy(alpha = 0.78f))
             } else {
-                listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.38f))
+                listOf(Color.White.copy(alpha = 0.68f), Color(0xFFEEF2FA).copy(alpha = 0.42f), Color.White.copy(alpha = 0.52f))
             }
         )
     }
 
-    val strokeWidthPx = with(density) { (if (selected) 1.35.dp else 1.15.dp).toPx() }
-    val subtleBackingColor = when {
-        overDarkMedia -> Color.Black.copy(alpha = 0.20f)
-        isDark -> Color.Black.copy(alpha = 0.22f)
-        else -> Color.Black.copy(alpha = if (selected) 0.12f else 0.08f)
+    val strokeWidthPx = with(density) { (if (selected) 1.4.dp else 1.1.dp).toPx() }
+    val outerBezelColor = when {
+        overDarkMedia -> Color.Black.copy(alpha = 0.28f)
+        isDark -> Color.Black.copy(alpha = 0.38f)
+        else -> Color.Black.copy(alpha = if (selected) 0.14f else 0.09f)
     }
 
     val topLeftAlpha = when {
-        overDarkMedia -> if (selected) 0.96f else 0.86f
-        isDark -> if (selected) 0.92f else 0.78f
-        else -> if (selected) 0.98f else 0.92f
+        overDarkMedia -> if (selected) 0.96f else 0.82f
+        isDark -> if (selected) 0.94f else 0.74f
+        else -> if (selected) 1.00f else 0.90f
     }
     val bottomRightAlpha = when {
-        overDarkMedia -> if (selected) 0.88f else 0.76f
-        isDark -> if (selected) 0.80f else 0.66f
-        else -> if (selected) 0.92f else 0.84f
+        overDarkMedia -> if (selected) 0.86f else 0.70f
+        isDark -> if (selected) 0.76f else 0.56f
+        else -> if (selected) 0.92f else 0.80f
     }
     val midAlpha = when {
-        overDarkMedia -> 0.18f
-        isDark -> if (selected) 0.20f else 0.13f
-        else -> 0.22f
+        overDarkMedia -> 0.16f
+        isDark -> if (selected) 0.18f else 0.11f
+        else -> 0.20f
     }
 
     return this
         .clip(shape)
         .background(fillBrush, shape)
         .drawWithContent {
-            drawContent()
-
+            val w = size.width
+            val h = size.height
             val inset = strokeWidthPx / 2f
-            val arcW = (size.width - strokeWidthPx).coerceAtLeast(1f)
-            val arcH = (size.height - strokeWidthPx).coerceAtLeast(1f)
+            val arcW = (w - strokeWidthPx).coerceAtLeast(1f)
+            val arcH = (h - strokeWidthPx).coerceAtLeast(1f)
             val isPill = shape == CircleShape || cornerRadiusDp >= 900.dp
             val resolvedRadius = if (isPill) {
                 minOf(arcW, arcH) / 2f
@@ -137,60 +139,104 @@ fun Modifier.fluidGlass(
                 minOf(with(density) { cornerRadiusDp.toPx() }, minOf(arcW, arcH) / 2f)
             }
 
-            // Diagonal dual-arc specular crystal rim matching reference glass elements
-            val rimBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = topLeftAlpha),
-                0.24f to Color.White.copy(alpha = topLeftAlpha * 0.44f),
-                0.50f to Color.White.copy(alpha = midAlpha),
-                0.76f to Color.White.copy(alpha = bottomRightAlpha * 0.44f),
-                1.00f to Color.White.copy(alpha = bottomRightAlpha),
-                start = Offset(0f, 0f),
-                end = Offset(size.width, size.height)
+            // Internal optical caustic tint wash (matches active colored bubbles in reference Image 2)
+            if (accentTint != null && selected) {
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentTint.copy(alpha = if (isDark) 0.26f else 0.18f),
+                            accentTint.copy(alpha = 0.04f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h * 0.82f),
+                        radius = maxOf(w, h) * 0.75f
+                    ),
+                    cornerRadius = CornerRadius(resolvedRadius, resolvedRadius)
+                )
+            }
+
+            // Soft convex top glass sheen before foreground content so text/icons stay crisp
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isDark) (if (selected) 0.20f else 0.11f) else (if (selected) 0.55f else 0.34f)),
+                    0.46f to Color.White.copy(alpha = 0.02f),
+                    1.00f to Color.Transparent,
+                    startY = 0f,
+                    endY = h * 0.56f
+                ),
+                topLeft = Offset(inset, inset),
+                size = Size(arcW, (arcH * 0.56f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(resolvedRadius, resolvedRadius)
             )
 
-            // Crisp micro-bevel outer backing so white specular rim stays legible on light surfaces too
-            val outline = shape.createOutline(size, layoutDirection, this)
-            when (outline) {
-                is Outline.Rounded -> {
-                    drawRoundRect(
-                        color = subtleBackingColor,
-                        topLeft = Offset(0.5f, 0.5f),
-                        size = Size((size.width - 1f).coerceAtLeast(1f), (size.height - 1f).coerceAtLeast(1f)),
-                        cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
-                        style = Stroke(width = if (isDark) 0.9f else 1.4f)
-                    )
-                    drawRoundRect(
-                        brush = rimBrush,
-                        topLeft = Offset(inset, inset),
-                        size = Size(arcW, arcH),
-                        cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
-                        style = Stroke(width = strokeWidthPx)
-                    )
-                }
-                else -> {
-                    drawRoundRect(
-                        color = subtleBackingColor,
-                        topLeft = Offset(0.5f, 0.5f),
-                        size = Size((size.width - 1f).coerceAtLeast(1f), (size.height - 1f).coerceAtLeast(1f)),
-                        cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
-                        style = Stroke(width = if (isDark) 0.9f else 1.4f)
-                    )
-                    drawRoundRect(
-                        brush = rimBrush,
-                        topLeft = Offset(inset, inset),
-                        size = Size(arcW, arcH),
-                        cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
-                        style = Stroke(width = strokeWidthPx)
-                    )
-                }
+            // Bottom inner caustic bounce light
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to (accentTint ?: Color.White).copy(
+                        alpha = if (isDark) (if (selected) 0.18f else 0.07f) else (if (selected) 0.28f else 0.16f)
+                    ),
+                    startY = h * 0.62f,
+                    endY = h
+                ),
+                cornerRadius = CornerRadius(resolvedRadius, resolvedRadius)
+            )
+
+            drawContent()
+
+            // Outer micro-bevel backing for true 3D glass depth on both dark & light themes
+            drawRoundRect(
+                color = outerBezelColor,
+                topLeft = Offset(0.5f, 0.5f),
+                size = Size((w - 1f).coerceAtLeast(1f), (h - 1f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
+                style = Stroke(width = if (isDark) 1.0f else 1.5f)
+            )
+
+            // Subtle prismatic chromatic dispersion edge (inspired by reference Image 1)
+            if (chromaticRim && !overDarkMedia) {
+                val chromaAlpha = if (isDark) (if (selected) 0.55f else 0.28f) else (if (selected) 0.38f else 0.20f)
+                val chromaBrush = Brush.linearGradient(
+                    0.00f to Color(0xFF38BDF8).copy(alpha = chromaAlpha),
+                    0.28f to Color(0xFFA78BFA).copy(alpha = chromaAlpha * 0.8f),
+                    0.52f to Color.White.copy(alpha = chromaAlpha * 0.25f),
+                    0.76f to Color(0xFFF59E0B).copy(alpha = chromaAlpha * 0.72f),
+                    1.00f to Color(0xFFFB7185).copy(alpha = chromaAlpha * 0.85f),
+                    start = Offset(0f, h * 0.1f),
+                    end = Offset(w, h * 0.9f)
+                )
+                drawRoundRect(
+                    brush = chromaBrush,
+                    topLeft = Offset(inset + 0.6f, inset + 0.6f),
+                    size = Size((arcW - 1.2f).coerceAtLeast(1f), (arcH - 1.2f).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
+                    style = Stroke(width = strokeWidthPx * 1.15f)
+                )
             }
+
+            // Crisp diagonal dual-arc Fresnel specular rim
+            val rimBrush = Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = topLeftAlpha),
+                0.24f to Color.White.copy(alpha = topLeftAlpha * 0.42f),
+                0.50f to Color.White.copy(alpha = midAlpha),
+                0.76f to (accentTint ?: Color.White).copy(alpha = bottomRightAlpha * 0.46f),
+                1.00f to (accentTint ?: Color.White).copy(alpha = bottomRightAlpha),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            )
+            drawRoundRect(
+                brush = rimBrush,
+                topLeft = Offset(inset, inset),
+                size = Size(arcW, arcH),
+                cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
+                style = Stroke(width = strokeWidthPx)
+            )
         }
 }
 
 /**
- * Specialized 3D top-arch Fluid Glass modifier for chat input bars:
- * clean translucent frosted body with a thin crisp glossy highlight starting halfway up
- * the left side, sweeping across the full top edge, and fading out halfway down the right side.
+ * Specialized 3D top-arch Optical Liquid Glass modifier for chat input bars:
+ * double-beveled translucent body with subtle chromatic top glint & glossy top arch.
  */
 @Composable
 fun Modifier.fluidGlassInputBar(
@@ -204,53 +250,64 @@ fun Modifier.fluidGlassInputBar(
     val fillBrush = if (isDark) {
         Brush.verticalGradient(
             colors = if (focused) {
-                listOf(Color(0xFF232630).copy(alpha = 0.80f), Color(0xFF14161D).copy(alpha = 0.72f))
+                listOf(Color(0xFF262A38).copy(alpha = 0.84f), Color(0xFF131620).copy(alpha = 0.78f))
             } else {
-                listOf(Color(0xFF1C1F27).copy(alpha = 0.74f), Color(0xFF111319).copy(alpha = 0.66f))
+                listOf(Color(0xFF1D202B).copy(alpha = 0.78f), Color(0xFF101219).copy(alpha = 0.72f))
             }
         )
     } else {
         Brush.verticalGradient(
             colors = if (focused) {
-                listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.70f))
+                listOf(Color.White.copy(alpha = 0.92f), Color(0xFFF0F4FC).copy(alpha = 0.78f))
             } else {
-                listOf(Color.White.copy(alpha = 0.76f), Color.White.copy(alpha = 0.58f))
+                listOf(Color.White.copy(alpha = 0.82f), Color(0xFFEEF2FA).copy(alpha = 0.66f))
             }
         )
     }
 
     val strokePx = with(density) { (if (focused) 1.5.dp else 1.25.dp).toPx() }
     val subtleBottomColor = if (isDark) {
-        Color.White.copy(alpha = 0.06f)
+        Color.White.copy(alpha = 0.08f)
     } else {
-        Color.Black.copy(alpha = 0.09f)
+        Color.Black.copy(alpha = 0.10f)
     }
     val topArchPeakAlpha = when {
-        isDark -> if (focused) 0.96f else 0.82f
-        else -> if (focused) 1.00f else 0.92f
+        isDark -> if (focused) 0.98f else 0.84f
+        else -> if (focused) 1.00f else 0.94f
     }
 
     return this
         .clip(shape)
         .background(fillBrush, shape)
         .drawWithContent {
-            drawContent()
-
             val inset = strokePx / 2f
             val w = size.width
             val h = size.height
             val r = minOf(with(density) { cornerRadiusDp.toPx() }, minOf(w, h) / 2f)
 
-            // Whisper-thin neutral base outline so lower contour stays softly grounded in 3D
+            // Subtle interior top sheen
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isDark) 0.10f else 0.42f),
+                    0.45f to Color.Transparent,
+                    startY = 0f,
+                    endY = h * 0.50f
+                ),
+                cornerRadius = CornerRadius(r, r)
+            )
+
+            drawContent()
+
+            // Outer grounding contour
             drawRoundRect(
                 color = subtleBottomColor,
                 topLeft = Offset(inset, inset),
                 size = Size((w - strokePx).coerceAtLeast(1f), (h - strokePx).coerceAtLeast(1f)),
                 cornerRadius = CornerRadius(r, r),
-                style = Stroke(width = 0.8.dp.toPx())
+                style = Stroke(width = 0.9.dp.toPx())
             )
 
-            // Top-lit 3D glossy arch: left mid-edge -> top-left arc -> top edge -> top-right arc -> right mid-edge
+            // Subtle prismatic tint along inner top arch when focused
             val startY = (h * 0.60f).coerceAtLeast(r + 2f)
             val archPath = Path().apply {
                 moveTo(inset, startY)
@@ -261,7 +318,19 @@ fun Modifier.fluidGlassInputBar(
                 lineTo(w - inset, startY)
             }
 
-            // Soft specular depth bloom directly under the thin 3D glossy top line
+            if (focused) {
+                val chromaArch = Brush.horizontalGradient(
+                    0.00f to Color(0xFF38BDF8).copy(alpha = if (isDark) 0.48f else 0.34f),
+                    0.50f to Color(0xFFA78BFA).copy(alpha = if (isDark) 0.40f else 0.28f),
+                    1.00f to Color(0xFFFB7185).copy(alpha = if (isDark) 0.42f else 0.30f)
+                )
+                drawPath(
+                    path = archPath,
+                    brush = chromaArch,
+                    style = Stroke(width = strokePx * 1.9f)
+                )
+            }
+
             val verticalFade = Brush.verticalGradient(
                 0.00f to Color.White.copy(alpha = topArchPeakAlpha),
                 0.28f to Color.White.copy(alpha = topArchPeakAlpha * 0.62f),
@@ -291,6 +360,7 @@ fun FluidGlassPill(
     accentTint: Color? = null,
     overDarkMedia: Boolean = false,
     frostedOverlay: Boolean = false,
+    chromaticRim: Boolean = selected,
     compactVisual: Boolean = false,
     shadowElevation: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
@@ -302,6 +372,7 @@ fun FluidGlassPill(
         accentTint = accentTint,
         overDarkMedia = overDarkMedia,
         frostedOverlay = frostedOverlay,
+        chromaticRim = chromaticRim,
         shadowElevation = shadowElevation,
         cornerRadiusDp = 999.dp
     )
@@ -357,6 +428,7 @@ fun FluidGlassCard(
     selected: Boolean = false,
     accentTint: Color? = null,
     frostedOverlay: Boolean = false,
+    chromaticRim: Boolean = selected,
     shadowElevation: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -367,6 +439,7 @@ fun FluidGlassCard(
         selected = selected,
         accentTint = accentTint,
         frostedOverlay = frostedOverlay,
+        chromaticRim = chromaticRim,
         shadowElevation = shadowElevation,
         cornerRadiusDp = cornerRadius
     )
@@ -412,6 +485,7 @@ fun FluidGlassCircleButton(
                     selected = selected,
                     accentTint = accentTint,
                     overDarkMedia = overDarkMedia,
+                    chromaticRim = selected,
                     cornerRadiusDp = 999.dp
                 ),
             contentAlignment = Alignment.Center,
@@ -445,10 +519,6 @@ fun broadcastCategoryConicColors(category: com.example.data.BroadcastCategory): 
         )
     }
 
-/**
- * Pill with a slow-rotating conic (sweep) gradient edge, used for DEV notification categories
- * ("Pembaruan", "Status Server", "Info Owner") over a clean neutral inner surface.
- */
 @Composable
 fun RotatingConicBorderPill(
     gradientColors: List<Color>,

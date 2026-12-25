@@ -749,79 +749,34 @@ private fun ModeSwitcherPill(
     appMode: AppMode,
     onModeChange: (AppMode) -> Unit
 ) {
-    val colors = MelTheme.colors
     val isAgent = appMode == AppMode.AGENT
-
-    val colorAnim = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
-    val thumbStart by animateColorAsState(
-        if (isAgent) AgentCyan.copy(alpha = 0.28f) else colors.glassSurfaceHover,
-        colorAnim,
-        label = "thumbStart"
-    )
-    val thumbEnd by animateColorAsState(
-        if (isAgent) AgentOrange.copy(alpha = 0.30f) else colors.glassSurfaceHover,
-        colorAnim,
-        label = "thumbEnd"
-    )
-    val thumbBorder by animateColorAsState(
-        if (isAgent) AgentSky.copy(alpha = 0.42f) else colors.borderHairline,
-        colorAnim,
-        label = "thumbBorder"
-    )
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .width(248.dp)
-            .fluidGlass(
-                shape = CircleShape,
-                shadowElevation = 6.dp,
-                cornerRadiusDp = 999.dp
-            )
-            .padding(3.dp)
-    ) {
-        val halfWidth = maxWidth / 2f
-        val thumbOffset by animateDpAsState(
-            targetValue = if (isAgent) halfWidth else 0.dp,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f),
-            label = "modeThumb"
-        )
-
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(halfWidth)
-                .height(36.dp)
-                .fluidGlass(
-                    shape = CircleShape,
-                    selected = true,
-                    accentTint = if (isAgent) AgentOrange else MelCyan,
-                    shadowElevation = 4.dp,
-                    cornerRadiusDp = 999.dp
-                )
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            ModePillTab(
+    val segments = remember {
+        listOf(
+            LiquidGlassSegment(
                 label = "Percakapan",
                 icon = MelIcons.ChatBubble,
-                selected = !isAgent,
-                activeTint = colors.textPrimary,
-                onClick = { onModeChange(AppMode.CHAT) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("mode_chat_button")
-            )
-            ModePillTab(
+                accentTint = MelCyan,
+                testTag = "mode_chat_button"
+            ),
+            LiquidGlassSegment(
                 label = "Agent",
                 icon = MelIcons.Terminal,
-                selected = isAgent,
-                activeTint = colors.textPrimary,
-                onClick = { onModeChange(AppMode.AGENT) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("mode_agent_button")
+                accentTint = AgentOrange,
+                testTag = "mode_agent_button"
             )
-        }
+        )
     }
+
+    LiquidGlassDraggablePill(
+        segments = segments,
+        selectedIndex = if (isAgent) 1 else 0,
+        onSelect = { idx ->
+            onModeChange(if (idx == 1) AppMode.AGENT else AppMode.CHAT)
+        },
+        modifier = Modifier.width(256.dp),
+        height = 44.dp,
+        fontSize = 12.sp
+    )
 }
 
 @Composable
