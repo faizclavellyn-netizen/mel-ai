@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.AppReleaseDoc
 import com.example.core.AppUpdateDownloadState
 import com.example.core.AppUpdateManager
+import com.example.core.MelTtsState
+import com.example.core.MelVoiceOption
+import com.example.core.MelVoicePrefs
 import com.example.data.BlobMood
 import com.example.data.BroadcastCategory
 import com.example.ui.theme.AgentCyan
@@ -103,6 +107,7 @@ private enum class SettingsSubPage {
     UPDATE_OWNER,
     RELEASE_EDITOR,
     ASSISTANT,
+    VOICE_PICKER,
     NOTIFICATIONS
 }
 
@@ -131,6 +136,10 @@ fun SettingsScreen(
     isDefaultAssistant: Boolean,
     hasMicPermission: Boolean,
     isAccessibilityAgentEnabled: Boolean = false,
+    selectedVoiceId: String = MelVoicePrefs.DEFAULT_VOICE.id,
+    ttsState: MelTtsState = MelTtsState.Idle,
+    onSelectVoice: (MelVoiceOption) -> Unit = {},
+    onPreviewVoice: (MelVoiceOption) -> Unit = {},
     onCheckForUpdate: () -> Unit,
     onDismissUpdateSheet: () -> Unit,
     onDismissCenterNotice: () -> Unit,
@@ -178,6 +187,7 @@ fun SettingsScreen(
             currentPage == SettingsSubPage.RELEASE_EDITOR -> currentPage = SettingsSubPage.UPDATE_OWNER
             currentPage == SettingsSubPage.UPDATE_OWNER -> currentPage = SettingsSubPage.ROOT
             currentPage == SettingsSubPage.ASSISTANT -> currentPage = SettingsSubPage.ROOT
+            currentPage == SettingsSubPage.VOICE_PICKER -> currentPage = SettingsSubPage.ROOT
             currentPage == SettingsSubPage.NOTIFICATIONS -> currentPage = SettingsSubPage.ROOT
             else -> onDismiss()
         }
@@ -191,6 +201,7 @@ fun SettingsScreen(
         SettingsSubPage.UPDATE_OWNER -> "Pembaruan Aplikasi MelAI"
         SettingsSubPage.RELEASE_EDITOR -> "Rilis Pembaruan"
         SettingsSubPage.ASSISTANT -> "Asisten Digital MelAI"
+        SettingsSubPage.VOICE_PICKER -> "Pilih Suara Mel AI"
         SettingsSubPage.NOTIFICATIONS -> "Notifikasi & Stabilitas"
     }
 
@@ -297,7 +308,19 @@ fun SettingsScreen(
                                     )
                                 }
 
-                                // 3. Notifikasi & Stabilitas Lintas Perangkat
+                                // 3. Pilih Suara Mel AI (Gemini 3.1 Flash TTS)
+                                item(key = "menu_voice_picker") {
+                                    SettingsMenuRow(
+                                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                        iconTint = MelPink,
+                                        title = "Pilih Suara Mel AI",
+                                        showDot = false,
+                                        onClick = { currentPage = SettingsSubPage.VOICE_PICKER },
+                                        modifier = Modifier.testTag("settings_menu_voice_picker")
+                                    )
+                                }
+
+                                // 4. Notifikasi & Stabilitas Lintas Perangkat
                                 item(key = "menu_notifications") {
                                     SettingsMenuRow(
                                         icon = MelIcons.Bell,
@@ -361,6 +384,15 @@ fun SettingsScreen(
                                 onRequestMicPermission = onRequestMicPermission,
                                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                                 onTestAssistantOverlay = onTestAssistantOverlay
+                            )
+                        }
+
+                        SettingsSubPage.VOICE_PICKER -> {
+                            VoicePickerSettingsContent(
+                                selectedVoiceId = selectedVoiceId,
+                                ttsState = ttsState,
+                                onSelectVoice = onSelectVoice,
+                                onPreviewVoice = onPreviewVoice
                             )
                         }
 

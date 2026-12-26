@@ -26,11 +26,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -202,6 +204,8 @@ fun MarkdownText(
     isStreaming: Boolean,
     onCopyCode: (String) -> Unit,
     onPreviewCode: (language: String, code: String) -> Unit,
+    onFullscreenCode: (language: String, code: String) -> Unit = { lang, code -> onPreviewCode(lang, code) },
+    onDownloadCode: ((language: String, code: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = MelTheme.colors
@@ -322,7 +326,9 @@ fun MarkdownText(
                             language = block.language,
                             code = block.code,
                             onCopy = { onCopyCode(block.code) },
-                            onPreview = { onPreviewCode(block.language, block.code) }
+                            onPreview = { onPreviewCode(block.language, block.code) },
+                            onFullscreen = { onFullscreenCode(block.language, block.code) },
+                            onDownload = onDownloadCode?.let { cb -> { cb(block.language, block.code) } }
                         )
                     }
                 }
@@ -355,7 +361,9 @@ private fun CodeBlockCard(
     language: String,
     code: String,
     onCopy: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onFullscreen: () -> Unit,
+    onDownload: (() -> Unit)? = null
 ) {
     val colors = MelTheme.colors
     var copied by remember(code) { mutableStateOf(false) }
@@ -382,13 +390,14 @@ private fun CodeBlockCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.bgHover.copy(alpha = 0.5f))
-                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = 14.dp, end = 2.dp, top = 0.dp, bottom = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Text(
                         text = language,
@@ -411,7 +420,7 @@ private fun CodeBlockCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
+                    IconButton(
                         onClick = onPreview,
                         modifier = Modifier.testTag("code_preview_button")
                     ) {
@@ -419,18 +428,34 @@ private fun CodeBlockCard(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = "Pratinjau kode",
                             tint = colors.textPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = "Pratinjau",
-                            fontSize = 11.5.sp,
-                            color = colors.textPrimary,
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = FontWeight.Medium
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    TextButton(
+                    IconButton(
+                        onClick = onFullscreen,
+                        modifier = Modifier.testTag("code_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Layar penuh kode",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    if (onDownload != null) {
+                        IconButton(
+                            onClick = onDownload,
+                            modifier = Modifier.testTag("code_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Unduh kode",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                    IconButton(
                         onClick = {
                             onCopy()
                             copied = true
@@ -441,15 +466,7 @@ private fun CodeBlockCard(
                             imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                             contentDescription = if (copied) "Kode tersalin" else "Salin kode",
                             tint = if (copied) colors.textPrimary else colors.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (copied) "Tersalin" else "Salin",
-                            fontSize = 11.5.sp,
-                            color = if (copied) colors.textPrimary else colors.textSecondary,
-                            fontWeight = if (copied) FontWeight.SemiBold else FontWeight.Normal,
-                            fontFamily = PlusJakartaSansFontFamily
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }

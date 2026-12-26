@@ -198,6 +198,7 @@ enum class TerminalLineKind {
 data class SandboxState(
     val visible: Boolean = false,
     val isRunning: Boolean = false,
+    val isFullscreen: Boolean = false,
     val activeTab: SandboxTab = SandboxTab.PREVIEW,
     val language: String = "html",
     val fileName: String = "index.html",

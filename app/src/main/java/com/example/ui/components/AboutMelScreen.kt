@@ -166,8 +166,7 @@ private val MEL_ROADMAP_MILESTONES = listOf(
         phase = "Fase 1 · Fondasi Kokoh (v1.0.x)",
         window = "Q1 2027",
         summary = "Stabilitas chat & streaming tanpa glitch, kode berwarna dengan tombol salin cepat, panduan notifikasi lintas HP, dan polesan Liquid Glass.",
-        accent = MelCyan,
-        isActive = true
+        accent = MelCyan
     ),
     RoadmapMilestoneSpec(
         phase = "Fase 2 · Kecerdasan & Agent (v1.1)",
@@ -178,8 +177,9 @@ private val MEL_ROADMAP_MILESTONES = listOf(
     RoadmapMilestoneSpec(
         phase = "Fase 3 · Ekosistem Sosial (v1.3)",
         window = "Q4 2027",
-        summary = "Pematangan MelChat, berbagi hasil karya AI dengan pratinjau rapi, serta optimasi performa 60Hz–120Hz hemat baterai.",
-        accent = AgentOrange
+        summary = "Logo & ikon rounded baru, splash Droplet Merge, blob slime ekspresif, Share Card karya AI, What's New, arsip owner, mute MelChat, serta optimasi 60Hz–120Hz hemat baterai.",
+        accent = AgentOrange,
+        isActive = true
     ),
     RoadmapMilestoneSpec(
         phase = "Fase 4 · Beta Publik (v1.8–v1.9)",

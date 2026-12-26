@@ -361,7 +361,8 @@ fun ComposerDock(
                         .fillMaxWidth()
                         .fluidGlassInputBar(
                             cornerRadiusDp = 28.dp,
-                            focused = inputFocused
+                            focused = inputFocused,
+                            accentTint = if (isAgent) AgentOrange else null
                         )
                 ) {
                     Column(

@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.AppCheckDiagnostics
+import com.example.core.CotStepItem
+import com.example.core.CotStepKind
+import com.example.core.CotStepParser
 import com.example.data.AgentConnectorId
 import com.example.data.AgentConnectorPrefs
 import com.example.data.AgentSkillDoc
@@ -948,7 +951,11 @@ class MelViewModel(
     ) {
         val effectiveModelMode = if (mode == AppMode.AGENT) MelModelMode.MEL_4_QUANTUM else modelMode
         val useCot = effectiveModelMode == MelModelMode.MEL_4_QUANTUM || mode == AppMode.AGENT
-        val steps = if (useCot) buildReasoningSteps(userPrompt, mode) else emptyList()
+        var resolvedSteps: List<String> = if (useCot) {
+            buildReasoningSteps(userPrompt, mode, attachments).map { it.toPersistedLine() }
+        } else {
+            emptyList()
+        }
         val startMs = System.currentTimeMillis()
 
         _uiState.update {
@@ -956,7 +963,7 @@ class MelViewModel(
                 blobMood = BlobMood.THINKING,
                 streamState = StreamState.Thinking(
                     conversationId = convId,
-                    steps = steps,
+                    steps = resolvedSteps,
                     activeStepIndex = 0,
                     expanded = useCot,
                     assistantSeq = assistantSeq
@@ -965,14 +972,14 @@ class MelViewModel(
         }
 
         cotTimerJob?.cancel()
-        if (steps.size > 1) {
+        if (resolvedSteps.size > 1) {
             cotTimerJob = viewModelScope.launch {
-                for (idx in 1 until steps.size) {
-                    delay(750L)
+                for (idx in 1 until resolvedSteps.size) {
+                    delay(700L)
                     _uiState.update { state ->
                         val st = state.streamState
                         if (st is StreamState.Thinking && st.conversationId == convId) {
-                            state.copy(streamState = st.copy(activeStepIndex = idx))
+                            state.copy(streamState = st.copy(activeStepIndex = idx.coerceAtMost(st.steps.lastIndex.coerceAtLeast(0))))
                         } else state
                     }
                 }
@@ -1013,43 +1020,108 @@ class MelViewModel(
         }
 
         var durationText = ""
+        var switchedToStreaming = false
         try {
-            val reply = aiService.streamReply(
+            val rawReply = aiService.streamReply(
                 appMode = mode,
                 modelMode = effectiveModelMode,
                 priorHistory = priorHistory,
                 userPrompt = userPrompt,
                 attachments = attachments,
                 extraSystemInstructions = extraAgentInstructions,
+                includeCotPlan = useCot,
                 onFirstChunk = {
-                    cotTimerJob?.cancel()
-                    val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
-                    durationText = String.format(Locale.forLanguageTag("id-ID"), "%.1f dtk", elapsedSec)
-                    _uiState.update {
-                        it.copy(
-                            blobMood = BlobMood.SPEAKING,
-                            streamState = StreamState.Streaming(
-                                conversationId = convId,
-                                partialText = "",
-                                steps = steps,
-                                durationText = durationText,
-                                cotExpanded = false,
-                                assistantSeq = assistantSeq
+                    if (!useCot) {
+                        switchedToStreaming = true
+                        cotTimerJob?.cancel()
+                        val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                        durationText = String.format(Locale.forLanguageTag("id-ID"), "%.1f dtk", elapsedSec)
+                        _uiState.update {
+                            it.copy(
+                                blobMood = BlobMood.SPEAKING,
+                                streamState = StreamState.Streaming(
+                                    conversationId = convId,
+                                    partialText = "",
+                                    steps = emptyList(),
+                                    durationText = durationText,
+                                    cotExpanded = false,
+                                    assistantSeq = assistantSeq
+                                )
                             )
-                        )
+                        }
                     }
                 },
                 onTextUpdate = { accumulated ->
-                    _uiState.update { state ->
-                        val st = state.streamState
-                        if (st is StreamState.Streaming && st.conversationId == convId) {
-                            state.copy(streamState = st.copy(partialText = accumulated))
-                        } else state
+                    if (!useCot) {
+                        _uiState.update { state ->
+                            val st = state.streamState
+                            if (st is StreamState.Streaming && st.conversationId == convId) {
+                                state.copy(streamState = st.copy(partialText = accumulated))
+                            } else state
+                        }
+                    } else {
+                        val parsed = CotStepParser.extractFromStreamingBuffer(accumulated)
+                        if (parsed.steps.isNotEmpty()) {
+                            resolvedSteps = parsed.steps.map { it.toPersistedLine() }
+                        }
+                        if (parsed.isWaitingForStepsClose || parsed.cleanText.isBlank()) {
+                            cotTimerJob?.cancel()
+                            _uiState.update { state ->
+                                val st = state.streamState
+                                if (st is StreamState.Thinking && st.conversationId == convId) {
+                                    state.copy(
+                                        streamState = st.copy(
+                                            steps = resolvedSteps,
+                                            activeStepIndex = resolvedSteps.lastIndex.coerceAtLeast(0),
+                                            expanded = true
+                                        )
+                                    )
+                                } else state
+                            }
+                        } else {
+                            if (!switchedToStreaming) {
+                                switchedToStreaming = true
+                                cotTimerJob?.cancel()
+                                val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                                durationText = String.format(Locale.forLanguageTag("id-ID"), "%.1f dtk", elapsedSec)
+                                _uiState.update {
+                                    it.copy(
+                                        blobMood = BlobMood.SPEAKING,
+                                        streamState = StreamState.Streaming(
+                                            conversationId = convId,
+                                            partialText = parsed.cleanText,
+                                            steps = resolvedSteps,
+                                            durationText = durationText,
+                                            cotExpanded = false,
+                                            assistantSeq = assistantSeq
+                                        )
+                                    )
+                                }
+                            } else {
+                                _uiState.update { state ->
+                                    val st = state.streamState
+                                    if (st is StreamState.Streaming && st.conversationId == convId) {
+                                        state.copy(
+                                            streamState = st.copy(
+                                                partialText = parsed.cleanText,
+                                                steps = resolvedSteps
+                                            )
+                                        )
+                                    } else state
+                                }
+                            }
+                        }
                     }
                 }
             )
 
             cotTimerJob?.cancel()
+            val finalParsed = if (useCot) CotStepParser.extractFromStreamingBuffer(rawReply) else null
+            val reply = (finalParsed?.cleanText ?: rawReply).trim()
+            if (finalParsed != null && finalParsed.steps.isNotEmpty()) {
+                resolvedSteps = finalParsed.steps.map { it.toPersistedLine() }
+            }
+
             if (reply.isBlank()) {
                 _uiState.update {
                     it.copy(
@@ -1073,8 +1145,8 @@ class MelViewModel(
                 text = reply,
                 modelName = effectiveModelMode.displayName,
                 seq = assistantSeq,
-                cotSummary = if (steps.isNotEmpty()) steps.joinToString("\n") else null,
-                cotDurationText = if (steps.isNotEmpty()) durationText else null
+                cotSummary = if (resolvedSteps.isNotEmpty()) resolvedSteps.joinToString("\n") else null,
+                cotDurationText = if (resolvedSteps.isNotEmpty()) durationText else null
             )
 
             // Clear streaming state immediately so the persisted Firestore snapshot never overlaps it.
@@ -1160,7 +1232,7 @@ class MelViewModel(
                         text = st.partialText,
                         modelName = modelMode.displayName,
                         seq = assistantSeq,
-                        cotSummary = if (steps.isNotEmpty()) steps.joinToString("\n") else null,
+                        cotSummary = if (resolvedSteps.isNotEmpty()) resolvedSteps.joinToString("\n") else null,
                         cotDurationText = durationText.ifBlank { null }
                     )
                 }
@@ -1233,7 +1305,19 @@ class MelViewModel(
 
     fun closeSandbox() {
         _uiState.update { state ->
-            state.copy(sandbox = state.sandbox.copy(visible = false))
+            state.copy(sandbox = state.sandbox.copy(visible = false, isFullscreen = false))
+        }
+    }
+
+    fun toggleSandboxFullscreen() {
+        _uiState.update { state ->
+            state.copy(sandbox = state.sandbox.copy(isFullscreen = !state.sandbox.isFullscreen))
+        }
+    }
+
+    fun clearTerminalLogs() {
+        _uiState.update { state ->
+            state.copy(sandbox = state.sandbox.copy(terminalLogs = emptyList()))
         }
     }
 
@@ -1243,8 +1327,13 @@ class MelViewModel(
         }
     }
 
-    fun openCodeInSandbox(language: String, code: String) {
-        if (!isConnectorEnabled(AgentConnectorId.RUNTIME_PREVIEW)) {
+    fun openCodeInSandbox(
+        language: String,
+        code: String,
+        initialTab: SandboxTab = SandboxTab.PREVIEW,
+        fullscreen: Boolean = false
+    ) {
+        if (initialTab == SandboxTab.PREVIEW && !isConnectorEnabled(AgentConnectorId.RUNTIME_PREVIEW)) {
             showToast("Aktifkan Mel Runtime WebView di Tools > Konektor terlebih dahulu")
             return
         }
@@ -1252,12 +1341,13 @@ class MelViewModel(
         val fileName = fileNameForLanguage(cleanLang)
         val lines = code.lines().size
         appendTerminalLog("$ mel-runtime run $fileName ($lines baris)", TerminalLineKind.CMD)
-        appendTerminalLog("✓ Pratinjau diperbarui dan konsol terhubung", TerminalLineKind.OK)
+        appendTerminalLog("✓ Workspace diperbarui (${initialTab.name.lowercase()})", TerminalLineKind.OK)
         _uiState.update { state ->
             state.copy(
                 sandbox = state.sandbox.copy(
                     visible = true,
-                    activeTab = SandboxTab.PREVIEW,
+                    isFullscreen = fullscreen,
+                    activeTab = initialTab,
                     language = cleanLang,
                     fileName = fileName,
                     code = code
@@ -1333,30 +1423,76 @@ class MelViewModel(
         }
     }
 
-    private fun buildReasoningSteps(prompt: String, mode: AppMode): List<String> {
+    private fun buildReasoningSteps(
+        prompt: String,
+        mode: AppMode,
+        attachments: List<PendingAttachment> = emptyList()
+    ): List<CotStepItem> {
         val q = prompt.lowercase()
-        return when {
-            mode == AppMode.AGENT -> listOf(
-                "Menganalisis spesifikasi tugas untuk Mel Agent",
-                "Merancang struktur komponen dan interaksi UI",
-                "Menyiapkan kode utuh dan menjalankan di Mel Runtime"
-            )
-            q.contains("kode") || q.contains("kotlin") || q.contains("html") || q.contains("bug") -> listOf(
-                "Membaca konteks pertanyaan dan detail teknis",
-                "Membandingkan pendekatan paling bersih & aman",
-                "Menyusun contoh kode ringkas beserta penjelasan"
-            )
-            q.contains("jadwal") || q.contains("rencana") || q.contains("produktif") -> listOf(
-                "Memetakan prioritas tugas dan ritme fokus",
-                "Menyeimbangkan waktu kerja dengan jeda istirahat",
-                "Merapikan langkah praktis yang mudah dijalankan"
-            )
-            else -> listOf(
-                "Memahami inti pertanyaan dan tujuan pengguna",
-                "Menyaring struktur jawaban paling jelas",
-                "Merangkai respons dalam Bahasa Indonesia yang ringkas"
-            )
+        val hasImages = attachments.any { it.imageBitmap != null }
+        val hasDocs = attachments.any { !it.textContent.isNullOrBlank() }
+        val steps = mutableListOf<CotStepItem>()
+
+        if (hasImages) {
+            steps += CotStepItem(CotStepKind.IMAGE, "Membedah Referensi Visual & Tata Letak Gambar")
         }
+        if (hasDocs) {
+            steps += CotStepItem(CotStepKind.READ_DOC, "Membaca Dokumen & Lampiran File")
+        }
+
+        val isWebUi = listOf("html", "css", "web", "website", "landing page", "dashboard", "ui", "tampilan", "kartu", "form").any { q.contains(it) }
+        val isReactNode = listOf("react", "tsx", "jsx", "next", "node", "express", "javascript", "js").any { q.contains(it) }
+        val isPythonData = listOf("python", "py", "fastapi", "flask", "pandas", "sql", "json", "api").any { q.contains(it) }
+        val isCodeAny = isWebUi || isReactNode || isPythonData || isCodingPrompt(prompt)
+
+        when {
+            mode == AppMode.AGENT || isWebUi || isReactNode -> {
+                steps += CotStepItem(CotStepKind.FOUNDATION, "Membuat Fondasi Web & Sistem Desain")
+                steps += CotStepItem(CotStepKind.STRUCTURE, "Membangun Struktur Komponen Responsif")
+                if (hasImages || q.contains("desain") || q.contains("ui") || q.contains("modern")) {
+                    steps += CotStepItem(CotStepKind.DESIGN, "Menyelaraskan Palet, Tipografi & Spasi UI/UX")
+                }
+                val codeLabel = when {
+                    q.contains("react") || q.contains("tsx") -> "Menulis Kode React/TSX Satu File Utuh"
+                    q.contains("node") -> "Menulis Kode Node.js & Logika Server Utuh"
+                    q.contains("python") -> "Menulis Kode Python Utuh"
+                    else -> "Menulis Kode HTML, CSS & JavaScript Utuh"
+                }
+                steps += CotStepItem(CotStepKind.CODE, codeLabel)
+                steps += CotStepItem(CotStepKind.SIMPLIFY, "Menyederhanakan Logika & Menghapus Duplikasi")
+                steps += CotStepItem(CotStepKind.VERIFY, "Audit Anti-Slop, Edge-Case & Responsif")
+                if (mode == AppMode.AGENT) {
+                    steps += CotStepItem(CotStepKind.TERMINAL, "Menyiapkan Pratinjau Langsung di Mel Runtime")
+                }
+            }
+            isPythonData -> {
+                steps += CotStepItem(CotStepKind.PLAN, "Menganalisis Kebutuhan & Alur Data")
+                steps += CotStepItem(CotStepKind.DATA, "Merancang Skema Data & Struktur Modul")
+                steps += CotStepItem(CotStepKind.CODE, "Menulis Kode ${if (q.contains("python")) "Python" else "Program"} Utuh")
+                steps += CotStepItem(CotStepKind.SIMPLIFY, "Menyederhanakan Kode & Optimasi Keterbacaan")
+                steps += CotStepItem(CotStepKind.VERIFY, "Audit Anti-Slop & Penanganan Edge-Case")
+            }
+            isCodeAny -> {
+                steps += CotStepItem(CotStepKind.PLAN, "Memahami Detail Teknis & Masalah")
+                steps += CotStepItem(CotStepKind.STRUCTURE, "Merancang Struktur Solusi Bersih")
+                steps += CotStepItem(CotStepKind.CODE, "Menulis Kode Bersih Tanpa Komentar")
+                steps += CotStepItem(CotStepKind.SIMPLIFY, "Menyederhanakan Logika & Refactor Ringan")
+                steps += CotStepItem(CotStepKind.VERIFY, "Memverifikasi Kebenaran & Edge-Case")
+            }
+            q.contains("jadwal") || q.contains("rencana") || q.contains("produktif") -> {
+                steps += CotStepItem(CotStepKind.PLAN, "Memetakan Prioritas & Ritme Fokus")
+                steps += CotStepItem(CotStepKind.STRUCTURE, "Menyusun Urutan Waktu yang Realistis")
+                steps += CotStepItem(CotStepKind.WRITE, "Merapikan Panduan Praktis Siap Jalan")
+            }
+            else -> {
+                if (steps.isEmpty()) {
+                    steps += CotStepItem(CotStepKind.PLAN, "Memahami Inti Pertanyaan Pengguna")
+                }
+                steps += CotStepItem(CotStepKind.STRUCTURE, "Menyusun Struktur Penjelasan Paling Jelas")
+                steps += CotStepItem(CotStepKind.WRITE, "Merangkai Jawaban Alami & Ringkas")
+            }
+        }
+        return steps
     }
 
     private fun isCodingPrompt(prompt: String): Boolean {
@@ -1370,16 +1506,27 @@ class MelViewModel(
         return keywords.any { q.contains(it) }
     }
 
-    private fun fileNameForLanguage(lang: String): String = when (lang.lowercase()) {
+    fun fileNameForLanguage(lang: String): String = when (lang.lowercase()) {
         "html", "htm" -> "index.html"
         "tsx", "jsx", "react" -> "App.tsx"
         "kotlin", "kt" -> "Main.kt"
+        "java" -> "Main.java"
         "python", "py" -> "main.py"
         "javascript", "js" -> "script.js"
         "typescript", "ts" -> "main.ts"
         "css" -> "styles.css"
+        "scss", "sass" -> "styles.scss"
         "json" -> "data.json"
+        "xml", "svg" -> "layout.xml"
         "sql" -> "query.sql"
+        "bash", "sh", "shell" -> "script.sh"
+        "yaml", "yml" -> "config.yml"
+        "markdown", "md" -> "README.md"
+        "dart" -> "main.dart"
+        "go" -> "main.go"
+        "rust", "rs" -> "main.rs"
+        "cpp", "cc" -> "main.cpp"
+        "c" -> "main.c"
         else -> "snippet.${lang.lowercase().ifBlank { "txt" }}"
     }
 

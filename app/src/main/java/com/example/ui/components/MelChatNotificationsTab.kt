@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -25,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +59,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private enum class NotificationArchiveFilter(val label: String) {
+    ALL("Semua"),
+    UPDATE("Update"),
+    SERVER("Server"),
+    INFO("Info"),
+    ACTIVITY("Aktivitas")
+}
+
 @Composable
 fun MelChatNotificationsTab(
     isDevAccount: Boolean,
@@ -68,6 +82,23 @@ fun MelChatNotificationsTab(
     onDeleteBroadcast: (String) -> Unit
 ) {
     val colors = MelTheme.colors
+    var activeFilter by remember { mutableStateOf(NotificationArchiveFilter.ALL) }
+
+    val filteredBroadcasts = remember(broadcasts, activeFilter) {
+        when (activeFilter) {
+            NotificationArchiveFilter.ALL -> broadcasts
+            NotificationArchiveFilter.UPDATE -> broadcasts.filter { BroadcastCategory.fromRaw(it.category) == BroadcastCategory.UPDATE }
+            NotificationArchiveFilter.SERVER -> broadcasts.filter { BroadcastCategory.fromRaw(it.category) == BroadcastCategory.SERVER }
+            NotificationArchiveFilter.INFO -> broadcasts.filter { BroadcastCategory.fromRaw(it.category) == BroadcastCategory.INFO }
+            NotificationArchiveFilter.ACTIVITY -> emptyList()
+        }
+    }
+    val filteredNotifications = remember(notifications, activeFilter) {
+        when (activeFilter) {
+            NotificationArchiveFilter.ALL, NotificationArchiveFilter.ACTIVITY -> notifications
+            else -> emptyList()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -113,11 +144,53 @@ fun MelChatNotificationsTab(
             }
         }
 
-        if (broadcasts.isNotEmpty()) {
-            item(key = "hdr_owner_broadcasts") {
-                SectionMiniHeader("Pemberitahuan Owner")
+        item(key = "archive_filters") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NotificationArchiveFilter.entries.forEach { filter ->
+                    val selected = activeFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) colors.accentSolid
+                                else if (colors.isDark) Color.White.copy(alpha = 0.06f)
+                                else Color.Black.copy(alpha = 0.05f)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) colors.accentSolid else colors.borderSubtle,
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable { activeFilter = filter }
+                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                            .testTag("notif_filter_${filter.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = filter.label,
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) colors.textInverse else colors.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
-            items(broadcasts, key = { "bc_${it.id}" }) { bc ->
+        }
+
+        if (filteredBroadcasts.isNotEmpty()) {
+            item(key = "hdr_owner_broadcasts") {
+                SectionMiniHeader("Arsip Pengumuman Owner (${filteredBroadcasts.size})")
+            }
+            items(filteredBroadcasts, key = { "bc_${it.id}" }) { bc ->
                 val authorProfile = profilesByUid[bc.authorUid]
                 OwnerBroadcastCard(
                     broadcast = bc,
@@ -144,11 +217,11 @@ fun MelChatNotificationsTab(
             }
         }
 
-        if (notifications.isNotEmpty()) {
+        if (filteredNotifications.isNotEmpty()) {
             item(key = "hdr_activity") {
                 SectionMiniHeader("Aktivitas Kamu")
             }
-            items(notifications, key = { "notif_${it.id}" }) { notif ->
+            items(filteredNotifications, key = { "notif_${it.id}" }) { notif ->
                 ActivityNotificationRow(
                     notif = notif,
                     profilesByUid = profilesByUid,
@@ -159,7 +232,7 @@ fun MelChatNotificationsTab(
             }
         }
 
-        if (broadcasts.isEmpty() && notifications.isEmpty()) {
+        if (filteredBroadcasts.isEmpty() && filteredNotifications.isEmpty()) {
             item(key = "notif_empty") {
                 Box(
                     modifier = Modifier
@@ -168,7 +241,11 @@ fun MelChatNotificationsTab(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Belum ada notifikasi saat ini.",
+                        text = if (activeFilter == NotificationArchiveFilter.ALL) {
+                            "Belum ada notifikasi saat ini."
+                        } else {
+                            "Belum ada arsip kategori ${activeFilter.label}."
+                        },
                         fontFamily = PlusJakartaSansFontFamily,
                         fontSize = 13.5.sp,
                         color = colors.textMuted

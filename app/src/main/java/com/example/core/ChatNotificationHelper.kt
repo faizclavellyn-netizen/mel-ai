@@ -122,6 +122,19 @@ object ChatNotificationHelper {
     ) {
         if (myUid.isBlank() || thread.id.isBlank() || thread.lastSenderId.isBlank()) return
         if (thread.lastSenderId == myUid) return
+        if (MelChatMutePrefs.isPeerMuted(context, thread.lastSenderId)) {
+            val mutePrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val key = threadEventKey(thread, myUid)
+            val seen = mutePrefs.getString(KEY_SEEN_KEYS, "").orEmpty()
+                .split(",")
+                .filter { it.isNotBlank() }
+                .toMutableList()
+            if (key !in seen) {
+                seen.add(0, key)
+                mutePrefs.edit().putString(KEY_SEEN_KEYS, seen.take(MAX_SEEN_KEYS).joinToString(",")).apply()
+            }
+            return
+        }
         if (!OwnerNotificationHelper.canPostNotifications(context)) {
             Log.w(TAG, "Lewati DM ${thread.id}: izin notifikasi nonaktif")
             return

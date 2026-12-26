@@ -7,13 +7,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +32,7 @@ import com.example.data.MelAiService
 import com.example.data.MelFirestoreRepository
 import com.example.data.isDevAccountEmail
 import com.example.ui.MelViewModel
+import com.example.ui.components.MelSplashOverlay
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.KEY_PENDING_DISPLAY_NAME
 import com.example.ui.screens.MEL_AUTH_PREFS
@@ -94,58 +99,73 @@ private fun MelAiAppRoot(
     val user = currentUser
     val systemDark = isSystemInDarkTheme()
     var authDarkOverride by remember { mutableStateOf<Boolean?>(null) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
 
-    if (user == null) {
-        val isDark = authDarkOverride ?: systemDark
-        MelAiTheme(darkTheme = isDark) {
-            AuthScreen(
-                isDarkTheme = isDark,
-                onToggleTheme = { authDarkOverride = !isDark },
-                onAuthSuccess = {}
-            )
-        }
-    } else {
-        key(user.uid) {
-            val prefs = remember(context) {
-                context.applicationContext.getSharedPreferences(MEL_AUTH_PREFS, Context.MODE_PRIVATE)
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (user == null) {
+            val isDark = authDarkOverride ?: systemDark
+            MelAiTheme(darkTheme = isDark) {
+                AuthScreen(
+                    isDarkTheme = isDark,
+                    onToggleTheme = { authDarkOverride = !isDark },
+                    onAuthSuccess = {}
+                )
             }
-            val pendingName = remember(user.uid) {
-                prefs.getString(KEY_PENDING_DISPLAY_NAME, null)?.trim()?.takeIf { it.isNotEmpty() }
+            if (showSplash) {
+                MelSplashOverlay(
+                    isDark = isDark,
+                    onFinished = { showSplash = false }
+                )
             }
-            LaunchedEffect(user.uid) {
-                if (pendingName != null) {
-                    prefs.edit().remove(KEY_PENDING_DISPLAY_NAME).apply()
+        } else {
+            key(user.uid) {
+                val prefs = remember(context) {
+                    context.applicationContext.getSharedPreferences(MEL_AUTH_PREFS, Context.MODE_PRIVATE)
                 }
-            }
-            val vm: MelViewModel = viewModel(
-                key = user.uid,
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
-                        }
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(databaseId)
-                        MelViewModel(
-                            repository = MelFirestoreRepository(db, auth),
-                            aiService = MelAiService(),
-                            currentUserId = user.uid,
-                            userDisplayName = pendingName ?: user.displayName ?: "Pengguna Mel",
-                            userEmail = user.email ?: "",
-                            isDevAccount = isDevAccountEmail(user.email, user.isEmailVerified)
-                        )
+                val pendingName = remember(user.uid) {
+                    prefs.getString(KEY_PENDING_DISPLAY_NAME, null)?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                LaunchedEffect(user.uid) {
+                    if (pendingName != null) {
+                        prefs.edit().remove(KEY_PENDING_DISPLAY_NAME).apply()
                     }
                 }
-            )
-            val uiState by vm.uiState.collectAsStateWithLifecycle()
-            MelAiTheme(darkTheme = uiState.darkMode) {
-                MelChatScreen(
-                    viewModel = vm,
-                    pendingOpenPeerUid = pendingOpenPeerUid,
-                    pendingOpenAppUpdate = pendingOpenAppUpdate,
-                    onConsumePendingOpenPeer = onConsumePendingOpenPeer,
-                    onConsumePendingOpenUpdate = onConsumePendingOpenUpdate
+                val vm: MelViewModel = viewModel(
+                    key = user.uid,
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY]) {
+                                "APPLICATION_KEY missing from CreationExtras"
+                            }
+                            val databaseId = app.getString(R.string.firestore_database_id)
+                            val db = FirebaseFirestore.getInstance(databaseId)
+                            MelViewModel(
+                                repository = MelFirestoreRepository(db, auth),
+                                aiService = MelAiService(),
+                                currentUserId = user.uid,
+                                userDisplayName = pendingName ?: user.displayName ?: "Pengguna Mel",
+                                userEmail = user.email ?: "",
+                                isDevAccount = isDevAccountEmail(user.email, user.isEmailVerified)
+                            )
+                        }
+                    }
                 )
+                val uiState by vm.uiState.collectAsStateWithLifecycle()
+                MelAiTheme(darkTheme = uiState.darkMode) {
+                    MelChatScreen(
+                        viewModel = vm,
+                        pendingOpenPeerUid = pendingOpenPeerUid,
+                        pendingOpenAppUpdate = pendingOpenAppUpdate,
+                        onConsumePendingOpenPeer = onConsumePendingOpenPeer,
+                        onConsumePendingOpenUpdate = onConsumePendingOpenUpdate
+                    )
+                }
+                if (showSplash) {
+                    MelSplashOverlay(
+                        isDark = uiState.darkMode,
+                        onFinished = { showSplash = false }
+                    )
+                }
             }
         }
     }

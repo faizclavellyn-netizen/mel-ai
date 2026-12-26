@@ -16,7 +16,6 @@ import android.provider.OpenableColumns
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,10 +72,13 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -130,7 +132,11 @@ import com.example.core.AppUpdateDownloadState
 import com.example.core.AppUpdateManager
 import com.example.core.ChatNotificationHelper
 import com.example.core.MelNotificationSyncJobService
+import com.example.core.MelTtsPlayer
+import com.example.core.MelTtsState
+import com.example.core.MelVoicePrefs
 import com.example.core.OwnerNotificationHelper
+import com.example.core.ShareCardExporter
 import com.example.core.signOutUser
 import com.example.data.AgentConnectorId
 import com.example.data.AppMode
@@ -142,6 +148,7 @@ import com.example.data.MelChatRepository
 import com.example.data.MelChatTab
 import com.example.data.PendingAttachment
 import com.example.data.ProfileMediaStore
+import com.example.data.SandboxTab
 import com.example.data.ToolsTab
 import com.example.data.defaultUsernameFrom
 import com.example.ui.MelChatSocialViewModel
@@ -170,6 +177,8 @@ import com.example.ui.components.SandboxBottomSheet
 import com.example.ui.components.SettingsScreen
 import com.example.ui.components.SidebarDrawerContent
 import com.example.ui.components.ToolsFullScreenOverlay
+import com.example.ui.components.WhatsNewDialog
+import com.example.ui.components.WhatsNewPrefs
 import com.example.ui.formatTimeShort
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -214,6 +223,7 @@ fun MelChatScreen(
     var showMelChatOverlay by remember { mutableStateOf(false) }
     var showAboutOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -545,19 +555,13 @@ fun MelChatScreen(
         }
     }
 
-    // Text-to-Speech (id-ID)
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-    DisposableEffect(context) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale.forLanguageTag("id-ID")
-            }
-        }
-        tts = engine
+    // Gemini 3.1 Flash TTS player & saved Indonesian voice choice
+    val melTtsPlayer = remember(context) { MelTtsPlayer(context.applicationContext) }
+    val ttsState by melTtsPlayer.state.collectAsStateWithLifecycle()
+    var selectedVoiceId by remember { mutableStateOf(MelVoicePrefs.getSelectedVoiceId(context)) }
+    DisposableEffect(melTtsPlayer) {
         onDispose {
-            engine.stop()
-            engine.shutdown()
+            melTtsPlayer.release()
         }
     }
 
@@ -739,25 +743,87 @@ fun MelChatScreen(
         }
     }
 
+    var pendingExportCode by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val exportCodeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: Uri? ->
+        val pending = pendingExportCode
+        pendingExportCode = null
+        if (uri == null || pending == null) return@rememberLauncherForActivityResult
+        val (fileName, content) = pending
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Output stream kosong")
+                }
+            }
+            if (saved.isSuccess) {
+                viewModel.showToast("File $fileName berhasil disimpan")
+            } else {
+                viewModel.showToast("Gagal menyimpan file. Coba lokasi folder lain.")
+            }
+        }
+    }
+
+    fun exportCodeFile(fileName: String, code: String) {
+        if (code.isBlank()) {
+            viewModel.showToast("Tidak ada kode untuk diekspor")
+            return
+        }
+        val safeName = fileName.trim().ifBlank { "snippet.txt" }
+        pendingExportCode = safeName to code
+        runCatching {
+            exportCodeLauncher.launch(safeName)
+        }.onFailure {
+            pendingExportCode = null
+            viewModel.showToast("Tidak dapat membuka penyimpanan file")
+        }
+    }
+
+    fun shareCodeText(fileName: String, code: String) {
+        if (code.isBlank()) {
+            viewModel.showToast("Tidak ada kode untuk dibagikan")
+            return
+        }
+        runCatching {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, fileName)
+                putExtra(Intent.EXTRA_TEXT, code)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Bagikan $fileName"))
+        }.onFailure {
+            viewModel.showToast("Gagal membuka menu berbagi")
+        }
+    }
+
     fun copyToClipboard(text: String, feedback: String = "Jawaban disalin") {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Mel AI", text))
         viewModel.showToast(feedback)
     }
 
-    fun speakText(raw: String) {
+    fun speakText(targetKey: String, raw: String) {
         if (isAgent && !viewModel.isConnectorEnabled(AgentConnectorId.TTS_SPEAKER)) {
             viewModel.showToast("Aktifkan Pembaca Suara (TTS) di Tools > Konektor terlebih dahulu")
             return
         }
-        val engine = tts ?: return
-        val plain = raw
-            .replace(Regex("```[\\s\\S]*?```"), "cuplikan kode")
-            .replace(Regex("[*_`#>]"), "")
-            .trim()
-        if (plain.isNotEmpty()) {
-            engine.speak(plain, TextToSpeech.QUEUE_FLUSH, null, "mel_tts")
-            viewModel.showToast("Membacakan jawaban…")
+        val activeVoice = MelVoicePrefs.findById(selectedVoiceId)
+        val current = ttsState
+        val isStoppingSame = (current is MelTtsState.Synthesizing && current.targetKey == targetKey) ||
+            (current is MelTtsState.Playing && current.targetKey == targetKey)
+        melTtsPlayer.speak(
+            targetKey = targetKey,
+            rawText = raw,
+            voice = activeVoice,
+            onError = { err -> viewModel.showToast(err) }
+        )
+        if (!isStoppingSame) {
+            viewModel.showToast("Menyiapkan suara ${activeVoice.displayName}…")
         }
     }
 
@@ -1092,13 +1158,39 @@ fun MelChatScreen(
                                     onCopyText = { copyToClipboard(it) },
                                     onCopyCode = { copyToClipboard(it, "Kode disalin") },
                                     onPreviewCode = { lang, code -> viewModel.openCodeInSandbox(lang, code) },
+                                    onFullscreenCode = { lang, code ->
+                                        viewModel.openCodeInSandbox(
+                                            language = lang,
+                                            code = code,
+                                            initialTab = SandboxTab.CODE,
+                                            fullscreen = true
+                                        )
+                                    },
+                                    onDownloadCode = { lang, code ->
+                                        exportCodeFile(viewModel.fileNameForLanguage(lang), code)
+                                    },
                                     onLike = { msg -> viewModel.toggleFeedback(msg, 1) },
                                     onDislike = { msg -> viewModel.toggleFeedback(msg, -1) },
                                     favoriteMessageIds = remember(uiState.favoriteMessages) {
                                         uiState.favoriteMessages.map { it.messageId }.toSet()
                                     },
                                     onToggleFavorite = { msg -> viewModel.toggleFavoriteMessage(context, msg) },
-                                    onSpeak = { speakText(it) },
+                                    onShareCard = { msg ->
+                                        scope.launch {
+                                            viewModel.showToast("Menyiapkan kartu bagikan…")
+                                            ShareCardExporter.shareAiCard(
+                                                context = context,
+                                                title = if (isAgent) "Mel Agent · Kode & Aksi" else "Jawaban Mel AI",
+                                                body = msg.text,
+                                                badgeLabel = if (isAgent) "Mel 4.0 Quantum" else uiState.modelMode.displayName,
+                                                isCodeCard = msg.text.contains("```")
+                                            ).onFailure {
+                                                viewModel.showToast("Gagal membuat kartu bagikan")
+                                            }
+                                        }
+                                    },
+                                    ttsState = ttsState,
+                                    onSpeak = { msgId, text -> speakText("msg_$msgId", text) },
                                     onRegenerate = { viewModel.regenerateLastReply() },
                                     onStartEdit = { viewModel.startEditingMessage(it) },
                                     onSaveEdit = { msg, text -> viewModel.editAndResendMessage(msg, text) },
@@ -1415,13 +1507,42 @@ fun MelChatScreen(
         )
     }
 
+    LaunchedEffect(profile?.onboardingCompleted, showOnboarding) {
+        if (profile?.onboardingCompleted == true && !showOnboarding && WhatsNewPrefs.shouldShow(context)) {
+            kotlinx.coroutines.delay(2000L)
+            if (WhatsNewPrefs.shouldShow(context)) {
+                showWhatsNewDialog = true
+            }
+        }
+    }
+
+    if (showWhatsNewDialog) {
+        WhatsNewDialog(
+            onOpenAnnouncements = {
+                WhatsNewPrefs.markSeen(context)
+                showWhatsNewDialog = false
+                socialViewModel.selectTab(MelChatTab.NOTIFICATIONS)
+                showMelChatOverlay = true
+            },
+            onDismiss = {
+                WhatsNewPrefs.markSeen(context)
+                showWhatsNewDialog = false
+            }
+        )
+    }
+
     if (uiState.sandbox.visible) {
         SandboxBottomSheet(
             state = uiState.sandbox,
             onSelectTab = { viewModel.selectSandboxTab(it) },
+            onToggleFullscreen = { viewModel.toggleSandboxFullscreen() },
             onRunCommand = { viewModel.runSandboxCommand(it) },
+            onClearTerminal = { viewModel.clearTerminalLogs() },
+            onCopyLogs = { logs -> copyToClipboard(logs, "Log terminal disalin") },
             onConsoleMessage = { level, msg -> viewModel.logConsoleMessage(level, msg) },
             onCopyCode = { copyToClipboard(uiState.sandbox.code, "Kode workspace disalin") },
+            onExportCode = { fileName, code -> exportCodeFile(fileName, code) },
+            onShareCode = { fileName, code -> shareCodeText(fileName, code) },
             onDismiss = { viewModel.closeSandbox() }
         )
     }
@@ -1499,6 +1620,21 @@ fun MelChatScreen(
             isDefaultAssistant = isDefaultAssistant,
             isAccessibilityAgentEnabled = isAccessibilityAgentEnabled,
             hasMicPermission = hasAssistantMicPermission,
+            selectedVoiceId = selectedVoiceId,
+            ttsState = ttsState,
+            onSelectVoice = { voice ->
+                selectedVoiceId = voice.id
+                MelVoicePrefs.saveSelectedVoice(context, voice.id)
+                viewModel.showToast("Suara Mel AI diubah ke ${voice.displayName}")
+            },
+            onPreviewVoice = { voice ->
+                melTtsPlayer.speak(
+                    targetKey = "preview_${voice.id}",
+                    rawText = voice.sampleGreeting,
+                    voice = voice,
+                    onError = { err -> viewModel.showToast(err) }
+                )
+            },
             onCheckForUpdate = { runLiveUpdateCheck() },
             onDismissUpdateSheet = { showUpdateSheet = false },
             onDismissCenterNotice = { centerNoticePill = null },
@@ -1798,11 +1934,15 @@ private fun ActiveChatThread(
     onCopyText: (String) -> Unit,
     onCopyCode: (String) -> Unit,
     onPreviewCode: (String, String) -> Unit,
+    onFullscreenCode: (String, String) -> Unit,
+    onDownloadCode: (String, String) -> Unit,
     onLike: (ChatMessageDoc) -> Unit,
     onDislike: (ChatMessageDoc) -> Unit,
     favoriteMessageIds: Set<String> = emptySet(),
     onToggleFavorite: (ChatMessageDoc) -> Unit = {},
-    onSpeak: (String) -> Unit,
+    onShareCard: (ChatMessageDoc) -> Unit = {},
+    ttsState: MelTtsState = MelTtsState.Idle,
+    onSpeak: (String, String) -> Unit,
     onRegenerate: () -> Unit,
     onStartEdit: (String?) -> Unit,
     onSaveEdit: (ChatMessageDoc, String) -> Unit,
@@ -1867,11 +2007,16 @@ private fun ActiveChatThread(
                             onCopyText = { onCopyText(msg.text) },
                             onCopyCode = onCopyCode,
                             onPreviewCode = onPreviewCode,
+                            onFullscreenCode = onFullscreenCode,
+                            onDownloadCode = onDownloadCode,
                             onLike = { onLike(msg) },
                             onDislike = { onDislike(msg) },
                             isFavorite = msg.id in favoriteMessageIds,
                             onToggleFavorite = { onToggleFavorite(msg) },
-                            onSpeak = { onSpeak(msg.text) },
+                            onShareCard = { onShareCard(msg) },
+                            ttsTargetKey = "msg_${msg.id}",
+                            ttsState = ttsState,
+                            onSpeak = { onSpeak(msg.id, msg.text) },
                             onRegenerate = onRegenerate
                         )
                     }
@@ -1945,7 +2090,9 @@ private fun ActiveChatThread(
                                         markdown = streamState.partialText,
                                         isStreaming = true,
                                         onCopyCode = onCopyCode,
-                                        onPreviewCode = onPreviewCode
+                                        onPreviewCode = onPreviewCode,
+                                        onFullscreenCode = onFullscreenCode,
+                                        onDownloadCode = onDownloadCode
                                     )
                                 }
                                 StreamState.Idle -> {}
@@ -2123,10 +2270,15 @@ private fun AssistantMessageItem(
     onCopyText: () -> Unit,
     onCopyCode: (String) -> Unit,
     onPreviewCode: (String, String) -> Unit,
+    onFullscreenCode: (String, String) -> Unit,
+    onDownloadCode: (String, String) -> Unit,
     onLike: () -> Unit,
     onDislike: () -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
+    onShareCard: () -> Unit = {},
+    ttsTargetKey: String = "",
+    ttsState: MelTtsState = MelTtsState.Idle,
     onSpeak: () -> Unit,
     onRegenerate: () -> Unit
 ) {
@@ -2190,7 +2342,9 @@ private fun AssistantMessageItem(
                 markdown = message.text,
                 isStreaming = false,
                 onCopyCode = onCopyCode,
-                onPreviewCode = onPreviewCode
+                onPreviewCode = onPreviewCode,
+                onFullscreenCode = onFullscreenCode,
+                onDownloadCode = onDownloadCode
             )
 
             // Action Bar
@@ -2233,13 +2387,48 @@ private fun AssistantMessageItem(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(onClick = onSpeak) {
+                IconButton(
+                    onClick = onShareCard,
+                    modifier = Modifier.testTag("message_share_card_button")
+                ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Bacakan teks",
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Bagikan kartu AI",
                         tint = colors.textMuted,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
+                }
+                val isTtsLoading = ttsState is MelTtsState.Synthesizing && ttsState.targetKey == ttsTargetKey
+                val isTtsPlaying = ttsState is MelTtsState.Playing && ttsState.targetKey == ttsTargetKey
+                IconButton(
+                    onClick = onSpeak,
+                    modifier = Modifier.testTag("message_tts_button")
+                ) {
+                    when {
+                        isTtsLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.textPrimary
+                            )
+                        }
+                        isTtsPlaying -> {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Hentikan suara",
+                                tint = MelPink,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        else -> {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "Bacakan jawaban",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
                 if (isLast) {
                     IconButton(onClick = onRegenerate) {

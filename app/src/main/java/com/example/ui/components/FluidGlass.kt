@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -235,13 +234,14 @@ fun Modifier.fluidGlass(
 }
 
 /**
- * Specialized 3D top-arch Optical Liquid Glass modifier for chat input bars:
- * double-beveled translucent body with subtle chromatic top glint & glossy top arch.
+ * Specialized Optical Liquid Glass modifier for chat input bars:
+ * unified closed rim with soft dimmed ambient falloff (no harsh white cut-off).
  */
 @Composable
 fun Modifier.fluidGlassInputBar(
     cornerRadiusDp: Dp = 28.dp,
-    focused: Boolean = false
+    focused: Boolean = false,
+    accentTint: Color? = null
 ): Modifier {
     val isDark = MelTheme.colors.isDark
     val density = LocalDensity.current
@@ -250,31 +250,35 @@ fun Modifier.fluidGlassInputBar(
     val fillBrush = if (isDark) {
         Brush.verticalGradient(
             colors = if (focused) {
-                listOf(Color(0xFF262A38).copy(alpha = 0.84f), Color(0xFF131620).copy(alpha = 0.78f))
+                listOf(Color(0xFF202432).copy(alpha = 0.88f), Color(0xFF10131C).copy(alpha = 0.86f))
             } else {
-                listOf(Color(0xFF1D202B).copy(alpha = 0.78f), Color(0xFF101219).copy(alpha = 0.72f))
+                listOf(Color(0xFF1A1D27).copy(alpha = 0.84f), Color(0xFF0E1017).copy(alpha = 0.82f))
             }
         )
     } else {
         Brush.verticalGradient(
             colors = if (focused) {
-                listOf(Color.White.copy(alpha = 0.92f), Color(0xFFF0F4FC).copy(alpha = 0.78f))
+                listOf(Color.White.copy(alpha = 0.94f), Color(0xFFF1F5FC).copy(alpha = 0.86f))
             } else {
-                listOf(Color.White.copy(alpha = 0.82f), Color(0xFFEEF2FA).copy(alpha = 0.66f))
+                listOf(Color.White.copy(alpha = 0.86f), Color(0xFFEEF2FA).copy(alpha = 0.78f))
             }
         )
     }
 
-    val strokePx = with(density) { (if (focused) 1.5.dp else 1.25.dp).toPx() }
-    val subtleBottomColor = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.Black.copy(alpha = 0.10f)
+    val strokePx = with(density) { (if (focused) 1.25.dp else 1.05.dp).toPx() }
+    val rimTopColor = when {
+        isDark -> if (focused) Color(0xFFD6E2F5).copy(alpha = 0.34f) else Color(0xFFD0D9E8).copy(alpha = 0.22f)
+        else -> if (focused) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.78f)
     }
-    val topArchPeakAlpha = when {
-        isDark -> if (focused) 0.98f else 0.84f
-        else -> if (focused) 1.00f else 0.94f
+    val rimMidColor = when {
+        isDark -> if (focused) Color(0xFF94A3B8).copy(alpha = 0.16f) else Color(0xFF94A3B8).copy(alpha = 0.11f)
+        else -> if (focused) Color(0xFF64748B).copy(alpha = 0.16f) else Color(0xFF64748B).copy(alpha = 0.11f)
     }
+    val rimBottomColor = when {
+        isDark -> if (focused) Color(0xFF94A3B8).copy(alpha = 0.12f) else Color(0xFF64748B).copy(alpha = 0.09f)
+        else -> if (focused) Color(0xFF475569).copy(alpha = 0.14f) else Color(0xFF475569).copy(alpha = 0.10f)
+    }
+    val outerSoftBezel = if (isDark) Color.Black.copy(alpha = 0.38f) else Color.Black.copy(alpha = 0.08f)
 
     return this
         .clip(shape)
@@ -284,70 +288,83 @@ fun Modifier.fluidGlassInputBar(
             val w = size.width
             val h = size.height
             val r = minOf(with(density) { cornerRadiusDp.toPx() }, minOf(w, h) / 2f)
+            val arcW = (w - strokePx).coerceAtLeast(1f)
+            val arcH = (h - strokePx).coerceAtLeast(1f)
 
-            // Subtle interior top sheen
+            // Soft interior ambient top wash that dissolves gently downward
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDark) 0.10f else 0.42f),
-                    0.45f to Color.Transparent,
+                    0.00f to Color.White.copy(alpha = if (isDark) (if (focused) 0.08f else 0.05f) else 0.38f),
+                    0.42f to Color.White.copy(alpha = 0.01f),
+                    1.00f to Color.Transparent,
                     startY = 0f,
-                    endY = h * 0.50f
+                    endY = h * 0.62f
+                ),
+                cornerRadius = CornerRadius(r, r)
+            )
+
+            // Subtle bottom inner bounce light to keep bottom edge grounded & enclosed
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to (accentTint ?: if (isDark) Color(0xFF94A3B8) else Color.White).copy(
+                        alpha = if (isDark) (if (focused) 0.09f else 0.05f) else 0.22f
+                    ),
+                    startY = h * 0.65f,
+                    endY = h
                 ),
                 cornerRadius = CornerRadius(r, r)
             )
 
             drawContent()
 
-            // Outer grounding contour
+            // Outer soft bezel backing for cohesive depth around the entire pill
             drawRoundRect(
-                color = subtleBottomColor,
-                topLeft = Offset(inset, inset),
-                size = Size((w - strokePx).coerceAtLeast(1f), (h - strokePx).coerceAtLeast(1f)),
+                color = outerSoftBezel,
+                topLeft = Offset(0.5f, 0.5f),
+                size = Size((w - 1f).coerceAtLeast(1f), (h - 1f).coerceAtLeast(1f)),
                 cornerRadius = CornerRadius(r, r),
-                style = Stroke(width = 0.9.dp.toPx())
+                style = Stroke(width = if (isDark) 1.0f else 1.2f)
             )
 
-            // Subtle prismatic tint along inner top arch when focused
-            val startY = (h * 0.60f).coerceAtLeast(r + 2f)
-            val archPath = Path().apply {
-                moveTo(inset, startY)
-                lineTo(inset, r)
-                quadraticTo(inset, inset, r, inset)
-                lineTo(w - r, inset)
-                quadraticTo(w - inset, inset, w - inset, r)
-                lineTo(w - inset, startY)
-            }
-
+            // Subtle diffused chromatic sheen that wraps softly when focused (never stark white)
             if (focused) {
-                val chromaArch = Brush.horizontalGradient(
-                    0.00f to Color(0xFF38BDF8).copy(alpha = if (isDark) 0.48f else 0.34f),
-                    0.50f to Color(0xFFA78BFA).copy(alpha = if (isDark) 0.40f else 0.28f),
-                    1.00f to Color(0xFFFB7185).copy(alpha = if (isDark) 0.42f else 0.30f)
+                val tintA = (accentTint ?: Color(0xFF38BDF8)).copy(alpha = if (isDark) 0.30f else 0.24f)
+                val tintB = (if (accentTint != null) Color(0xFF38BDF8) else Color(0xFFA78BFA))
+                    .copy(alpha = if (isDark) 0.22f else 0.18f)
+                val tintC = (if (accentTint != null) accentTint else Color(0xFFFB7185))
+                    .copy(alpha = if (isDark) 0.18f else 0.15f)
+                val focusHaloBrush = Brush.linearGradient(
+                    0.00f to tintA,
+                    0.38f to tintB,
+                    0.72f to tintC,
+                    1.00f to rimBottomColor,
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h)
                 )
-                drawPath(
-                    path = archPath,
-                    brush = chromaArch,
+                drawRoundRect(
+                    brush = focusHaloBrush,
+                    topLeft = Offset(inset, inset),
+                    size = Size(arcW, arcH),
+                    cornerRadius = CornerRadius(r, r),
                     style = Stroke(width = strokePx * 1.9f)
                 )
             }
 
-            val verticalFade = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = topArchPeakAlpha),
-                0.28f to Color.White.copy(alpha = topArchPeakAlpha * 0.62f),
-                0.56f to Color.White.copy(alpha = topArchPeakAlpha * 0.16f),
-                1.00f to Color.Transparent,
+            // Unified closed vertical-fade rim: gently luminous on top, smoothly dimmed & closed at sides/bottom
+            val unifiedRimBrush = Brush.verticalGradient(
+                0.00f to rimTopColor,
+                0.28f to rimTopColor.copy(alpha = rimTopColor.alpha * 0.65f),
+                0.62f to rimMidColor,
+                1.00f to rimBottomColor,
                 startY = 0f,
-                endY = startY
+                endY = h
             )
-            drawPath(
-                path = archPath,
-                brush = verticalFade,
-                alpha = if (isDark) 0.24f else 0.36f,
-                style = Stroke(width = strokePx * 2.4f)
-            )
-            drawPath(
-                path = archPath,
-                brush = verticalFade,
+            drawRoundRect(
+                brush = unifiedRimBrush,
+                topLeft = Offset(inset, inset),
+                size = Size(arcW, arcH),
+                cornerRadius = CornerRadius(r, r),
                 style = Stroke(width = strokePx)
             )
         }

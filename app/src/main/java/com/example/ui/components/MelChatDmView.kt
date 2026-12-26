@@ -323,6 +323,10 @@ fun MelChatDmView(
                 }
             }
 
+            var isPeerMuted by remember(peerProfile.userId) {
+                mutableStateOf(com.example.core.MelChatMutePrefs.isPeerMuted(context, peerProfile.userId))
+            }
+
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
@@ -331,7 +335,7 @@ fun MelChatDmView(
                     Icon(
                         imageVector = MelIcons.MoreVertical,
                         contentDescription = "Opsi percakapan",
-                        tint = colors.textSecondary,
+                        tint = if (isPeerMuted) colors.textMuted else colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -344,6 +348,36 @@ fun MelChatDmView(
                     tonalElevation = 0.dp,
                     border = BorderStroke(1.dp, colors.borderHairline)
                 ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isPeerMuted) "Bunyikan notifikasi" else "Bisukan notifikasi",
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.5.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                MelIcons.Bell,
+                                contentDescription = null,
+                                tint = if (isPeerMuted) MelCyan else colors.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            val next = !isPeerMuted
+                            com.example.core.MelChatMutePrefs.setPeerMuted(context, peerProfile.userId, next)
+                            isPeerMuted = next
+                            android.widget.Toast.makeText(
+                                context,
+                                if (next) "Notifikasi dari pengguna ini dibisukan" else "Notifikasi diaktifkan kembali",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.testTag("melchat_dm_mute_option")
+                    )
                     DropdownMenuItem(
                         text = {
                             Text(
