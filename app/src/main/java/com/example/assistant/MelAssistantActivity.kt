@@ -561,6 +561,10 @@ private fun MelAssistantExperience(
                         statusHint = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Tidak ada suara terdeteksi"
+                            SpeechRecognizer.ERROR_NETWORK,
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Koneksi terputus saat mendengar"
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Layanan suara sedang sibuk"
+                            SpeechRecognizer.ERROR_AUDIO -> "Mikrofon sedang dipakai app lain"
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Izinkan mic untuk suara"
                             else -> "Ketuk mic untuk bicara"
                         }

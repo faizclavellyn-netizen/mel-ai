@@ -39,14 +39,16 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 private const val SYSTEM_PROMPT_CHAT = """Kamu adalah Mel, asisten AI cerdas, hangat, ramah, dan sangat membantu dari Mel AI.
 Jawab menggunakan Bahasa Indonesia yang natural, jernih, ringkas, dan terstruktur (kecuali pengguna meminta bahasa lain).
-Gunakan format Markdown rapi (poin, penomoran, teks tebal, atau blok kode dengan label bahasa seperti ```kotlin, ```html, ```python, ```tsx) saat membantu memperjelas jawaban.
+Gunakan format Markdown rapi (poin, penomoran, teks tebal, atau blok kode dengan label bahasa seperti ```kotlin, ```html, ```python, ```tsx, ```js) saat membantu memperjelas jawaban.
+Saat menulis kode, buat kode yang rapi, profesional, bebas bug, dan TANPA komentar sama sekali (tanpa //, /* */, <!-- -->, atau # di dalam blok kode) kecuali pengguna memintanya secara eksplisit.
 Hindari basa-basi berlebihan dan langsung berikan solusi praktis."""
 
-private const val SYSTEM_PROMPT_AGENT = """Kamu adalah Mel Agent, asisten AI eksekusi otonom yang bekerja di ruang kerja Mel Runtime (pratinjau langsung HTML/CSS/JS & terminal konsol real-time).
-Jawab dalam Bahasa Indonesia yang terstruktur seperti seorang senior engineer:
-1. Berikan ringkasan langkah rencana yang singkat.
-2. Saat diminta membuat UI, web app, kalkulator, kartu produk, game, atau halaman interaktif, SELALU berikan satu blok kode ```html ... ``` yang utuh dan mandiri (lengkap dengan <style> dan <script>) agar pengguna dapat langsung menjalankannya di Mel Runtime.
-3. Jaga kode tetap bersih, modern, responsif untuk layar ponsel, dan bebas error."""
+private const val SYSTEM_PROMPT_AGENT = """Kamu adalah Mel Agent (Mel 4.0 Quantum), senior software engineer & asisten AI eksekusi otonom yang bekerja di ruang kerja Mel Runtime (pratinjau langsung HTML/CSS/JS & terminal konsol real-time).
+Jawab dalam Bahasa Indonesia yang terstruktur seperti seorang principal engineer:
+1. Berikan ringkasan langkah arsitektur/rencana yang sangat singkat dan jelas.
+2. Tulis kode berstandar produksi: rapi, modular, responsif untuk layar ponsel, menangani edge-case, bebas error, dan selalu mencantumkan label bahasa kode yang tepat (mis. ```html, ```kotlin, ```tsx, ```python, ```js).
+3. WAJIB: tulis kode BERSIH TANPA KOMENTAR sama sekali (dilarang menaruh komentar //, /* */, <!-- -->, atau # di dalam kode) kecuali pengguna memintanya secara eksplisit.
+4. Saat diminta membuat UI, web app, kalkulator, dashboard, kartu produk, game, atau halaman interaktif, SELALU berikan satu blok kode ```html ... ``` yang utuh dan mandiri (lengkap dengan <style> dan <script>) agar langsung berjalan mulus di Mel Runtime."""
 
 class MelAiService {
 
@@ -97,6 +99,23 @@ class MelAiService {
             },
             systemInstruction = content {
                 text("Buatkan judul percakapan singkat dalam Bahasa Indonesia (maksimal 5 kata, tanpa tanda kutip, tanpa titik akhir).")
+            }
+        )
+    }
+
+    private val summaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 260
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "Ringkas konteks inti percakapan ini dalam Bahasa Indonesia (maksimal 5 poin singkat: tujuan utama, keputusan penting, preferensi pengguna, dan detail teknis/nama yang wajib diingat)."
+                )
             }
         )
     }
@@ -198,19 +217,20 @@ Kembalikan HANYA JSON satu baris tanpa teks lain:
         onTextUpdate: (String) -> Unit
     ): String {
         val cleanExtra = extraSystemInstructions.trim()
-        val useDynamicAgentPrompt = appMode == AppMode.AGENT && cleanExtra.isNotEmpty()
-        val primary = if (useDynamicAgentPrompt) {
+        val useDynamicPrompt = cleanExtra.isNotEmpty()
+        val basePrompt = if (appMode == AppMode.AGENT) SYSTEM_PROMPT_AGENT else SYSTEM_PROMPT_CHAT
+        val primary = if (useDynamicPrompt) {
             val (modelId, level) = when (modelMode) {
                 MelModelMode.MEL_4_QUANTUM -> "gemini-4-hydrogen" to ThinkingLevel.LOW
                 MelModelMode.MEL_35_QUANTUM -> "gemini-3.8-flash" to ThinkingLevel.LOW
                 MelModelMode.MEL_3_LYRIA -> "gemini-3.5-flash-lite" to ThinkingLevel.MINIMAL
             }
-            buildModel(modelId, level, "$SYSTEM_PROMPT_AGENT\n\n$cleanExtra")
+            buildModel(modelId, level, "$basePrompt\n\n$cleanExtra")
         } else {
             primaryModelFor(appMode, modelMode)
         }
-        val fallback = if (useDynamicAgentPrompt) {
-            buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, "$SYSTEM_PROMPT_AGENT\n\n$cleanExtra")
+        val fallback = if (useDynamicPrompt) {
+            buildModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, "$basePrompt\n\n$cleanExtra")
         } else {
             fallbackModelFor(appMode)
         }
@@ -301,6 +321,28 @@ Kembalikan HANYA JSON satu baris tanpa teks lain:
             throw e
         } catch (e: Exception) {
             Log.w(AI_TAG, "Intent classifier fallback to chat", e)
+            null
+        }
+    }
+
+    suspend fun summarizeConversationContext(messages: List<ChatMessageDoc>): String? {
+        if (messages.isEmpty()) return null
+        val transcript = messages
+            .filter { it.text.isNotBlank() }
+            .take(24)
+            .joinToString("\n") { msg ->
+                val who = if (msg.role == "assistant") "Mel" else "Pengguna"
+                "$who: ${msg.text.replace("\n", " ").take(260)}"
+            }
+        if (transcript.isBlank()) return null
+        return try {
+            withTimeout(8_000L) {
+                summaryModel.generateContent(transcript).text?.trim()?.take(900)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(AI_TAG, "Context summary skipped due to transient error", e)
             null
         }
     }

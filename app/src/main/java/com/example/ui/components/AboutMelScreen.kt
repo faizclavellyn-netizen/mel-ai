@@ -150,7 +150,49 @@ private val MEL_PRIVACY_POINTS = listOf(
     "Pencarian MelChat hanya berdasarkan @username—akun pengguna lain tidak ditampilkan bebas sebelum dicari.",
     "Dilengkapi kontrol keamanan penuh untuk memblokir dan melaporkan pengguna di MelChat.",
     "Pemilih media memakai pemilih foto sistem tanpa meminta izin penyimpanan luas.",
-    "Panel notifikasi Android hanya mengirim pengumuman resmi owner (pembaruan & status server), bukan spam pesan atau aktivitas sosial."
+    "Panel notifikasi Android hanya mengirim pesan langsung MelChat (dengan balas cepat) dan pengumuman resmi owner seperti pembaruan & status server."
+)
+
+private data class RoadmapMilestoneSpec(
+    val phase: String,
+    val window: String,
+    val summary: String,
+    val accent: Color,
+    val isActive: Boolean = false
+)
+
+private val MEL_ROADMAP_MILESTONES = listOf(
+    RoadmapMilestoneSpec(
+        phase = "Fase 1 · Fondasi Kokoh (v1.0.x)",
+        window = "Q1 2027",
+        summary = "Stabilitas chat & streaming tanpa glitch, kode berwarna dengan tombol salin cepat, panduan notifikasi lintas HP, dan polesan Liquid Glass.",
+        accent = MelCyan,
+        isActive = true
+    ),
+    RoadmapMilestoneSpec(
+        phase = "Fase 2 · Kecerdasan & Agent (v1.1)",
+        window = "Q2–Q3 2027",
+        summary = "Memori konteks panjang, pencarian riwayat, suara lebih responsif, dan pengalaman multimodal yang semakin mulus.",
+        accent = MelViolet
+    ),
+    RoadmapMilestoneSpec(
+        phase = "Fase 3 · Ekosistem Sosial (v1.3)",
+        window = "Q4 2027",
+        summary = "Pematangan MelChat, berbagi hasil karya AI dengan pratinjau rapi, serta optimasi performa 60Hz–120Hz hemat baterai.",
+        accent = AgentOrange
+    ),
+    RoadmapMilestoneSpec(
+        phase = "Fase 4 · Beta Publik (v1.8–v1.9)",
+        window = "Q1–Q2 2028",
+        summary = "Uji coba bertahap, penguatan keamanan, freeze fitur besar, dan kesiapan distribusi untuk lonjakan pengguna.",
+        accent = MelPink
+    ),
+    RoadmapMilestoneSpec(
+        phase = "Grand Launch v2.0.0",
+        window = "08 Agu 2028",
+        summary = "Peluncuran stabil penuh Mel AI sebagai pencapaian utama dan tonggak distribusi resmi.",
+        accent = MelCyan
+    )
 )
 
 /**
@@ -587,6 +629,70 @@ fun AboutMelScreen(
                         }
                     }
 
+                    // Roadmap & Changelog Section
+                    item(key = "about_roadmap_header") {
+                        AboutSectionHeader(
+                            eyebrow = "PETA JALAN & CATATAN RILIS",
+                            title = "Menuju 8 Agustus 2028"
+                        )
+                    }
+
+                    item(key = "about_roadmap_card") {
+                        FluidGlassCard(
+                            cornerRadius = 24.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("about_roadmap_card")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Pembaruan Terbaru",
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary
+                                    )
+                                    FluidGlassPill(selected = true, accentTint = MelCyan) {
+                                        Text(
+                                            text = versionLabel,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MelCyan,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "• Streaming jawaban lebih bersih tanpa dobel atau bayangan terpisah.\n• Model Mode Agent terkunci khusus di Mel 4.0 Quantum dengan coding rapi tanpa komentar.\n• Kode berwarna ala IDE di chat dan pratinjau sandbox lengkap dengan konfirmasi salin.\n• Panduan notifikasi & optimasi baterai lintas merek HP di Pengaturan.",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.5.sp,
+                                    color = colors.textSecondary
+                                )
+
+                                HorizontalDivider(color = colors.borderSubtle)
+
+                                MEL_ROADMAP_MILESTONES.forEachIndexed { idx, milestone ->
+                                    RoadmapMilestoneRow(milestone = milestone)
+                                    if (idx != MEL_ROADMAP_MILESTONES.lastIndex) {
+                                        HorizontalDivider(color = colors.borderSubtle)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Developer & Metadata Card
                     item(key = "about_meta_header") {
                         AboutSectionHeader(
@@ -838,3 +944,60 @@ private fun MetaInfoRow(
         )
     }
 }
+
+@Composable
+private fun RoadmapMilestoneRow(milestone: RoadmapMilestoneSpec) {
+    val colors = MelTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 5.dp)
+                .size(if (milestone.isActive) 10.dp else 8.dp)
+                .clip(CircleShape)
+                .background(
+                    if (milestone.isActive) milestone.accent else milestone.accent.copy(alpha = 0.55f)
+                )
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = milestone.phase,
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = if (milestone.isActive) FontWeight.Bold else FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = milestone.window,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (milestone.isActive) milestone.accent else colors.textMuted
+                )
+            }
+            Text(
+                text = milestone.summary,
+                fontFamily = PlusJakartaSansFontFamily,
+                fontSize = 12.sp,
+                lineHeight = 17.5.sp,
+                color = colors.textSecondary
+            )
+        }
+    }
+}
+

@@ -68,10 +68,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
@@ -113,6 +115,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -200,6 +204,7 @@ fun MelChatScreen(
 
     LaunchedEffect(context, viewModel.currentUserId) {
         viewModel.loadConnectors(context)
+        viewModel.loadWorkspaceMemory(context)
     }
 
     val colors = MelTheme.colors
@@ -564,14 +569,34 @@ fun MelChatScreen(
     }
     DisposableEffect(speechRecognizer) {
         speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                viewModel.updateVoiceStatus("Siap mendengar…")
+            }
+            override fun onBeginningOfSpeech() {
+                viewModel.updateVoiceStatus("Mendengarkan…")
+            }
+            override fun onRmsChanged(rmsdB: Float) {
+                val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                viewModel.updateVoiceLevel(normalized)
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { viewModel.setVoiceRecording(false) }
+            override fun onEndOfSpeech() {
+                viewModel.updateVoiceStatus("Memproses suara…")
+                viewModel.updateVoiceLevel(0f)
+            }
             override fun onError(error: Int) {
                 viewModel.setVoiceRecording(false)
-                viewModel.showToast("Gagal mengenali suara")
+                val friendlyError = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "Suara belum terdengar jelas, coba ulangi ya."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Tidak ada suara terdeteksi."
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Koneksi terputus saat memproses suara."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Layanan suara sedang sibuk, coba sebentar lagi."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Izin mikrofon diperlukan untuk dikte suara."
+                    SpeechRecognizer.ERROR_AUDIO -> "Mikrofon sedang dipakai aplikasi lain."
+                    else -> "Gagal mengenali suara, silakan coba lagi."
+                }
+                viewModel.showToast(friendlyError)
             }
             override fun onResults(results: Bundle?) {
                 viewModel.setVoiceRecording(false)
@@ -579,7 +604,15 @@ fun MelChatScreen(
                 val text = matches?.firstOrNull()
                 if (!text.isNullOrBlank()) viewModel.appendVoiceTranscript(text)
             }
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                if (partial.isNotBlank()) {
+                    viewModel.updateVoicePartial(partial)
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         onDispose {
@@ -595,11 +628,14 @@ fun MelChatScreen(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Bicara untuk Mel AI…")
         }
-        viewModel.setVoiceRecording(true)
-        viewModel.showToast("Mendengarkan…")
-        sr.startListening(intent)
+        viewModel.setVoiceRecording(true, "Siap mendengar…")
+        runCatching { sr.startListening(intent) }.onFailure {
+            viewModel.setVoiceRecording(false)
+            viewModel.showToast("Tidak bisa memulai mikrofon saat ini")
+        }
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(
@@ -608,21 +644,43 @@ fun MelChatScreen(
         if (granted) startDictation() else viewModel.showToast("Izin mikrofon diperlukan untuk dikte suara")
     }
 
-    // Zero-permission Photo Picker (Google Play compliant)
+    // Zero-permission Photo Picker (Google Play compliant) with background decoding
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)
     ) { uris ->
-        uris.forEach { uri ->
-            val bmp = decodeBitmapFromUri(context, uri)
-            if (bmp != null) {
-                viewModel.addAttachment(
-                    PendingAttachment(
-                        id = UUID.randomUUID().toString(),
-                        name = queryFileName(context, uri) ?: "gambar.jpg",
-                        mimeType = "image/jpeg",
-                        imageBitmap = bmp
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            viewModel.setProcessingAttachment(
+                true,
+                if (uris.size > 1) "Memproses ${uris.size} gambar…" else "Memproses gambar…"
+            )
+            var addedCount = 0
+            var failedCount = 0
+            uris.forEach { uri ->
+                val result = withContext(Dispatchers.IO) {
+                    val bmp = decodeBitmapFromUri(context, uri)
+                    val name = queryFileName(context, uri) ?: "gambar.jpg"
+                    if (bmp != null) name to bmp else null
+                }
+                if (result != null) {
+                    viewModel.addAttachment(
+                        PendingAttachment(
+                            id = UUID.randomUUID().toString(),
+                            name = result.first,
+                            mimeType = "image/jpeg",
+                            imageBitmap = result.second
+                        )
                     )
-                )
+                    addedCount++
+                } else {
+                    failedCount++
+                }
+            }
+            viewModel.setProcessingAttachment(false)
+            when {
+                failedCount > 0 && addedCount == 0 -> viewModel.showToast("Gambar tidak dapat dibaca. Coba pilih file lain.")
+                failedCount > 0 -> viewModel.showToast("$addedCount gambar siap, $failedCount gagal dimuat.")
+                addedCount > 1 -> viewModel.showToast("$addedCount gambar siap dikirim")
             }
         }
     }
@@ -650,23 +708,34 @@ fun MelChatScreen(
         else viewModel.showToast("Izin kamera diperlukan untuk memotret")
     }
 
-    // Zero-permission File Picker via Storage Access Framework
+    // Zero-permission File Picker via Storage Access Framework with background reading
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) {
-            val fileName = queryFileName(context, uri) ?: "dokumen.txt"
-            val mime = context.contentResolver.getType(uri) ?: "text/plain"
-            val textContent = readTextSafeFromUri(context, uri)
-            viewModel.addAttachment(
-                PendingAttachment(
-                    id = UUID.randomUUID().toString(),
-                    name = fileName,
-                    mimeType = mime,
-                    textContent = textContent
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            viewModel.setProcessingAttachment(true, "Membaca dokumen…")
+            val loaded = withContext(Dispatchers.IO) {
+                val fileName = queryFileName(context, uri) ?: "dokumen.txt"
+                val mime = context.contentResolver.getType(uri) ?: "text/plain"
+                val textContent = readTextSafeFromUri(context, uri)
+                Triple(fileName, mime, textContent)
+            }
+            viewModel.setProcessingAttachment(false)
+            val (fileName, mime, textContent) = loaded
+            if (textContent.isNullOrBlank()) {
+                viewModel.showToast("Dokumen \"$fileName\" kosong atau formatnya belum didukung.")
+            } else {
+                viewModel.addAttachment(
+                    PendingAttachment(
+                        id = UUID.randomUUID().toString(),
+                        name = fileName,
+                        mimeType = mime,
+                        textContent = textContent
+                    )
                 )
-            )
-            viewModel.showToast("Lampiran $fileName ditambahkan")
+                viewModel.showToast("Dokumen $fileName siap dikirim")
+            }
         }
     }
 
@@ -845,25 +914,6 @@ fun MelChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            AnimatedVisibility(
-                                visible = isAgent,
-                                enter = fadeIn() + scaleIn(),
-                                exit = fadeOut() + scaleOut()
-                            ) {
-                                FluidGlassCircleButton(
-                                    onClick = { viewModel.openToolsSheet(ToolsTab.EXPLORE) },
-                                    visualSize = 38.dp,
-                                    modifier = Modifier.testTag("open_tools_button")
-                                ) {
-                                    Icon(
-                                        imageVector = MelIcons.Tools,
-                                        contentDescription = "Tools Agent",
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-
                             AnimatedVisibility(
                                 visible = isAgent || uiState.sandbox.terminalLogs.size > 4,
                                 enter = fadeIn() + scaleIn(),
@@ -1044,6 +1094,10 @@ fun MelChatScreen(
                                     onPreviewCode = { lang, code -> viewModel.openCodeInSandbox(lang, code) },
                                     onLike = { msg -> viewModel.toggleFeedback(msg, 1) },
                                     onDislike = { msg -> viewModel.toggleFeedback(msg, -1) },
+                                    favoriteMessageIds = remember(uiState.favoriteMessages) {
+                                        uiState.favoriteMessages.map { it.messageId }.toSet()
+                                    },
+                                    onToggleFavorite = { msg -> viewModel.toggleFavoriteMessage(context, msg) },
                                     onSpeak = { speakText(it) },
                                     onRegenerate = { viewModel.regenerateLastReply() },
                                     onStartEdit = { viewModel.startEditingMessage(it) },
@@ -1089,6 +1143,15 @@ fun MelChatScreen(
                         attachments = uiState.attachments,
                         isGenerating = uiState.streamState !is StreamState.Idle,
                         isRecordingVoice = uiState.isRecordingVoice,
+                        voiceLevel = uiState.voiceLevel,
+                        voiceStatusLabel = uiState.voiceStatusLabel,
+                        voicePartialText = uiState.voicePartialText,
+                        onCancelVoice = {
+                            runCatching { speechRecognizer?.cancel() }
+                            viewModel.setVoiceRecording(false)
+                        },
+                        isProcessingAttachment = uiState.isProcessingAttachment,
+                        attachmentStatusLabel = uiState.attachmentStatusLabel,
                         showModeSwitcher = showEmptyHero,
                         agentSkills = skills,
                         onOpenCreateSkill = { viewModel.openCreateSkillDialog() },
@@ -1173,6 +1236,12 @@ fun MelChatScreen(
                     onOpenAbout = { showAboutOverlay = true },
                     hasUpdateAvailable = hasUpdateAvailable,
                     latestVersionLabel = latestRelease?.versionName.orEmpty(),
+                    conversationFolders = uiState.conversationFolders,
+                    favoriteMessages = uiState.favoriteMessages,
+                    activeFolderFilter = uiState.activeFolderFilter,
+                    onFolderFilterChange = { viewModel.setFolderFilter(it) },
+                    onAssignFolder = { convId, folder -> viewModel.setConversationFolder(context, convId, folder) },
+                    onRemoveFavorite = { msgId -> viewModel.removeFavoriteMessage(context, msgId) },
                     onOpenSettings = { showSettingsOverlay = true },
                     onCloseDrawer = {}
                 )
@@ -1235,6 +1304,12 @@ fun MelChatScreen(
                             },
                             hasUpdateAvailable = hasUpdateAvailable,
                             latestVersionLabel = latestRelease?.versionName.orEmpty(),
+                            conversationFolders = uiState.conversationFolders,
+                            favoriteMessages = uiState.favoriteMessages,
+                            activeFolderFilter = uiState.activeFolderFilter,
+                            onFolderFilterChange = { viewModel.setFolderFilter(it) },
+                            onAssignFolder = { convId, folder -> viewModel.setConversationFolder(context, convId, folder) },
+                            onRemoveFavorite = { msgId -> viewModel.removeFavoriteMessage(context, msgId) },
                             onOpenSettings = {
                                 scope.launch { drawerState.close() }
                                 showSettingsOverlay = true
@@ -1725,6 +1800,8 @@ private fun ActiveChatThread(
     onPreviewCode: (String, String) -> Unit,
     onLike: (ChatMessageDoc) -> Unit,
     onDislike: (ChatMessageDoc) -> Unit,
+    favoriteMessageIds: Set<String> = emptySet(),
+    onToggleFavorite: (ChatMessageDoc) -> Unit = {},
     onSpeak: (String) -> Unit,
     onRegenerate: () -> Unit,
     onStartEdit: (String?) -> Unit,
@@ -1734,15 +1811,25 @@ private fun ActiveChatThread(
 ) {
     val listState = rememberLazyListState()
     val colors = MelTheme.colors
-    val hasStreamForConv = (streamState is StreamState.Thinking && streamState.conversationId == activeConvId) ||
-        (streamState is StreamState.Streaming && streamState.conversationId == activeConvId)
+    val streamSeq = when (streamState) {
+        is StreamState.Thinking -> streamState.assistantSeq
+        is StreamState.Streaming -> streamState.assistantSeq
+        StreamState.Idle -> 0L
+    }
+    val alreadyPersistedInList = streamSeq > 0L && messages.any {
+        it.role == "assistant" && it.seq == streamSeq
+    }
+    val hasStreamForConv = !alreadyPersistedInList && (
+        (streamState is StreamState.Thinking && streamState.conversationId == activeConvId) ||
+            (streamState is StreamState.Streaming && streamState.conversationId == activeConvId)
+        )
 
     val streamTextLength = (streamState as? StreamState.Streaming)?.partialText?.length ?: 0
 
     LaunchedEffect(messages.size, streamState is StreamState.Thinking, streamTextLength / 80) {
         val total = messages.size + if (hasStreamForConv) 1 else 0
         if (total > 0) {
-            listState.animateScrollToItem(total - 1)
+            listState.scrollToItem(total - 1)
         }
     }
 
@@ -1754,9 +1841,7 @@ private fun ActiveChatThread(
     ) {
         itemsIndexed(messages, key = { _, msg -> msg.id }) { idx, msg ->
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateItem(),
+                modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
                 Box(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
@@ -1784,6 +1869,8 @@ private fun ActiveChatThread(
                             onPreviewCode = onPreviewCode,
                             onLike = { onLike(msg) },
                             onDislike = { onDislike(msg) },
+                            isFavorite = msg.id in favoriteMessageIds,
+                            onToggleFavorite = { onToggleFavorite(msg) },
                             onSpeak = { onSpeak(msg.text) },
                             onRegenerate = onRegenerate
                         )
@@ -1795,9 +1882,7 @@ private fun ActiveChatThread(
         if (hasStreamForConv) {
             item(key = "streaming_bubble") {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem(),
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -2040,6 +2125,8 @@ private fun AssistantMessageItem(
     onPreviewCode: (String, String) -> Unit,
     onLike: () -> Unit,
     onDislike: () -> Unit,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
     onSpeak: () -> Unit,
     onRegenerate: () -> Unit
 ) {
@@ -2135,6 +2222,17 @@ private fun AssistantMessageItem(
                         modifier = Modifier.size(17.dp)
                     )
                 }
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.testTag("message_favorite_button")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                        contentDescription = if (isFavorite) "Hapus dari favorit" else "Simpan ke favorit",
+                        tint = if (isFavorite) MelPink else colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 IconButton(onClick = onSpeak) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
@@ -2158,16 +2256,35 @@ private fun AssistantMessageItem(
     }
 }
 
-private fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = try {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+private fun decodeBitmapFromUri(context: Context, uri: Uri, maxDim: Int = 1600): Bitmap? = try {
+    val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
-        ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val largest = maxOf(info.size.width, info.size.height)
+            if (largest > maxDim) {
+                val scale = maxDim.toFloat() / largest.toFloat()
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1)
+                )
+            }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
         }
     } else {
         @Suppress("DEPRECATION")
         MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+    }
+    if (maxOf(raw.width, raw.height) > maxDim) {
+        val scale = maxDim.toFloat() / maxOf(raw.width, raw.height).toFloat()
+        Bitmap.createScaledBitmap(
+            raw,
+            (raw.width * scale).toInt().coerceAtLeast(1),
+            (raw.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+    } else {
+        raw
     }
 } catch (_: Exception) {
     null

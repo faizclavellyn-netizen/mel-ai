@@ -103,8 +103,8 @@ fun Modifier.fluidGlass(
     val strokeWidthPx = with(density) { (if (selected) 1.4.dp else 1.1.dp).toPx() }
     val outerBezelColor = when {
         overDarkMedia -> Color.Black.copy(alpha = 0.28f)
-        isDark -> Color.Black.copy(alpha = 0.38f)
-        else -> Color.Black.copy(alpha = if (selected) 0.14f else 0.09f)
+        isDark -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.Black.copy(alpha = if (selected) 0.16f else 0.11f)
     }
 
     val topLeftAlpha = when {
@@ -445,11 +445,13 @@ fun FluidGlassCard(
     )
     val finalMod = if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
-        baseMod.clickable(
-            interactionSource = interactionSource,
-            indication = ripple(bounded = true),
-            onClick = onClick
-        )
+        baseMod
+            .minimumInteractiveComponentSize()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
+                onClick = onClick
+            )
     } else {
         baseMod
     }

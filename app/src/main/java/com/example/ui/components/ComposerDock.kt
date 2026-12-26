@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -107,6 +108,12 @@ fun ComposerDock(
     attachments: List<PendingAttachment>,
     isGenerating: Boolean,
     isRecordingVoice: Boolean,
+    voiceLevel: Float = 0f,
+    voiceStatusLabel: String = "Mendengarkan…",
+    voicePartialText: String = "",
+    onCancelVoice: () -> Unit = {},
+    isProcessingAttachment: Boolean = false,
+    attachmentStatusLabel: String = "",
     showModeSwitcher: Boolean = true,
     agentSkills: List<AgentSkillDoc> = emptyList(),
     onOpenCreateSkill: () -> Unit = {},
@@ -265,6 +272,21 @@ fun ComposerDock(
                 }
             }
 
+            // Live Voice Dictation Liquid Glass Pill
+            AnimatedVisibility(
+                visible = isRecordingVoice,
+                enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+            ) {
+                LiveVoicePill(
+                    statusLabel = voiceStatusLabel.ifBlank { "Mendengarkan…" },
+                    partialText = voicePartialText,
+                    voiceLevel = voiceLevel,
+                    onCancel = onCancelVoice,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
             // Mode Switcher Pill: visible only before a conversation starts (Focus Mode)
             AnimatedVisibility(
                 visible = showModeSwitcher,
@@ -348,14 +370,43 @@ fun ComposerDock(
                             .padding(top = 12.dp, bottom = 2.dp)
                     ) {
                         // Attachment Tray
-                        if (attachments.isNotEmpty()) {
+                        if (attachments.isNotEmpty() || isProcessingAttachment) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
                                     .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (isProcessingAttachment) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.bgHover,
+                                        modifier = Modifier
+                                            .border(1.dp, MelCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                            .testTag("attachment_loading_chip")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MelCyan
+                                            )
+                                            Text(
+                                                text = attachmentStatusLabel.ifBlank { "Memproses lampiran…" },
+                                                fontSize = 11.5.sp,
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                color = colors.textSecondary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                                 attachments.forEach { att ->
                                     AttachmentChip(
                                         attachment = att,
@@ -515,14 +566,14 @@ fun ComposerDock(
                                     }
                                 }
 
-                                // Model Picker Fluid Glass Pill + Rounded Menu
+                                // Model Picker Fluid Glass Pill (locked to Mel 4.0 Quantum in Agent mode)
                                 Box {
                                     FluidGlassPill(
-                                        selected = modelMenuOpen,
+                                        selected = !isAgent && modelMenuOpen,
                                         accentTint = if (isAgent) AgentOrange else MelCyan,
                                         compactVisual = true,
                                         shadowElevation = 3.dp,
-                                        onClick = { modelMenuOpen = true },
+                                        onClick = if (isAgent) null else ({ modelMenuOpen = true }),
                                         modifier = Modifier.testTag("model_picker_button")
                                     ) {
                                         Row(
@@ -533,26 +584,28 @@ fun ComposerDock(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = modelMode.displayName,
+                                                text = if (isAgent) MelModelMode.MEL_4_QUANTUM.displayName else modelMode.displayName,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = colors.textPrimary,
                                                 fontFamily = PlusJakartaSansFontFamily,
                                                 maxLines = 1
                                             )
-                                            Icon(
-                                                imageVector = MelIcons.ChevronUp,
-                                                contentDescription = "Pilih model",
-                                                tint = colors.textSecondary,
-                                                modifier = Modifier
-                                                    .size(14.dp)
-                                                    .rotate(modelChevronRotate)
-                                            )
+                                            if (!isAgent) {
+                                                Icon(
+                                                    imageVector = MelIcons.ChevronUp,
+                                                    contentDescription = "Pilih model",
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .rotate(modelChevronRotate)
+                                                )
+                                            }
                                         }
                                     }
 
                                     DropdownMenu(
-                                        expanded = modelMenuOpen,
+                                        expanded = !isAgent && modelMenuOpen,
                                         onDismissRequest = { modelMenuOpen = false },
                                         shape = RoundedCornerShape(22.dp),
                                         containerColor = colors.glassMenu,
@@ -627,12 +680,13 @@ fun ComposerDock(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     if (isRecordingVoice) {
+                                        val dynamicScale = (voiceRingScale + voiceLevel * 0.28f).coerceAtMost(1.52f)
                                         Box(
                                             modifier = Modifier
                                                 .size(34.dp)
-                                                .scale(voiceRingScale)
+                                                .scale(dynamicScale)
                                                 .clip(CircleShape)
-                                                .background(MelPink.copy(alpha = 0.28f))
+                                                .background(MelPink.copy(alpha = (0.24f + voiceLevel * 0.22f).coerceAtMost(0.46f)))
                                         )
                                     }
                                     IconButton(
@@ -872,3 +926,90 @@ private fun AttachmentChip(
         }
     }
 }
+
+@Composable
+private fun LiveVoicePill(
+    statusLabel: String,
+    partialText: String,
+    voiceLevel: Float,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    val infinite = rememberInfiniteTransition(label = "voiceBars")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "wavePhase"
+    )
+    val clampedLevel = voiceLevel.coerceIn(0f, 1f)
+
+    FluidGlassPill(
+        selected = true,
+        accentTint = MelPink,
+        frostedOverlay = true,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("live_voice_pill")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.height(22.dp)
+            ) {
+                val baseWeights = listOf(0.45f, 0.78f, 1.0f, 0.72f, 0.42f)
+                baseWeights.forEachIndexed { idx, w ->
+                    val wave = ((sin(wavePhase + idx * 0.9f) + 1f) * 0.5f)
+                    val barHeight = (6f + (4f + clampedLevel * 12f) * w * (0.45f + 0.55f * wave)).dp
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(barHeight)
+                            .clip(CircleShape)
+                            .background(MelPink)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = statusLabel,
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MelPink,
+                    maxLines = 1
+                )
+                if (partialText.isNotBlank()) {
+                    Text(
+                        text = partialText,
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 12.5.sp,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            IconButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("cancel_voice_button")
+            ) {
+                Icon(
+                    imageVector = MelIcons.Close,
+                    contentDescription = "Batalkan dikte suara",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+

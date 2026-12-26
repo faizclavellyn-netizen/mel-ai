@@ -234,6 +234,14 @@ fun SandboxBottomSheet(
                             }
                         }
                         HorizontalDivider(color = colors.borderSubtle)
+                        val highlighted = remember(state.code, state.language, colors.isDark, colors.textPrimary) {
+                            highlightCode(
+                                code = state.code,
+                                language = state.language,
+                                isDark = colors.isDark,
+                                defaultTextColor = colors.textPrimary
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -244,12 +252,11 @@ fun SandboxBottomSheet(
                                 .padding(14.dp)
                         ) {
                             Text(
-                                text = state.code,
+                                text = highlighted,
                                 style = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 12.sp,
-                                    lineHeight = 19.sp,
-                                    color = colors.textPrimary
+                                    lineHeight = 19.sp
                                 )
                             )
                         }
@@ -439,9 +446,5 @@ private fun buildSandboxPreviewHtml(code: String, lang: String): String {
     if (lower == "html" || code.contains("<html", true) || code.contains("<body", true) || code.contains("<div", true)) {
         return code
     }
-    val escaped = code
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    return """<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:18px;font-family:ui-monospace,monospace;background:#0f1117;color:#eef2ff;font-size:12.5px;line-height:1.6}h4{margin:0 0 10px;font-family:system-ui,sans-serif;color:#7dd3fc;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase}pre{margin:0;white-space:pre-wrap;word-break:break-word;background:#171a24;border:1px solid rgba(255,255,255,.08);padding:14px;border-radius:12px}</style></head><body><h4>Snapshot · $lower</h4><pre>$escaped</pre></body></html>"""
+    return buildColoredCodeHtml(code, lower)
 }

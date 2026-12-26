@@ -14,10 +14,12 @@ import com.example.data.CREDIT_RESET_INTERVAL_MS
 import com.example.data.ChatMessageDoc
 import com.example.data.ConversationDoc
 import com.example.data.DEFAULT_SANDBOX_HTML
+import com.example.data.FavoriteMessageItem
 import com.example.data.MAX_MEL_CREDITS
 import com.example.data.MelAiService
 import com.example.data.MelFirestoreRepository
 import com.example.data.MelModelMode
+import com.example.data.MelWorkspaceStore
 import com.example.data.PendingAttachment
 import com.example.data.PresetAgentSkill
 import com.example.data.SandboxState
@@ -62,7 +64,8 @@ sealed interface StreamState {
         val conversationId: String,
         val steps: List<String>,
         val activeStepIndex: Int,
-        val expanded: Boolean
+        val expanded: Boolean,
+        val assistantSeq: Long = 0L
     ) : StreamState
 
     data class Streaming(
@@ -70,7 +73,8 @@ sealed interface StreamState {
         val partialText: String,
         val steps: List<String>,
         val durationText: String,
-        val cotExpanded: Boolean
+        val cotExpanded: Boolean,
+        val assistantSeq: Long = 0L
     ) : StreamState
 }
 
@@ -90,11 +94,20 @@ data class MelUiState(
     val editingMessageId: String? = null,
     val expandedCotMessageIds: Set<String> = emptySet(),
     val isRecordingVoice: Boolean = false,
+    val voiceLevel: Float = 0f,
+    val voiceStatusLabel: String = "Mendengarkan…",
+    val voicePartialText: String = "",
+    val isProcessingAttachment: Boolean = false,
+    val attachmentStatusLabel: String = "",
     val showToolsSheet: Boolean = false,
     val toolsInitialTab: ToolsTab = ToolsTab.EXPLORE,
     val showCreateSkillDialog: Boolean = false,
     val editingSkill: AgentSkillDoc? = null,
-    val connectors: Map<AgentConnectorId, Boolean> = AgentConnectorId.defaultMap()
+    val connectors: Map<AgentConnectorId, Boolean> = AgentConnectorId.defaultMap(),
+    val conversationFolders: Map<String, String> = emptyMap(),
+    val favoriteMessages: List<FavoriteMessageItem> = emptyList(),
+    val activeFolderFilter: String = "Semua",
+    val conversationSummaries: Map<String, String> = emptyMap()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -190,12 +203,81 @@ class MelViewModel(
         )
 
     private var connectorsLoaded = false
+    private var workspaceLoaded = false
+    private var appContextRef: Context? = null
 
     fun loadConnectors(context: Context) {
+        appContextRef = context.applicationContext
         if (connectorsLoaded) return
         connectorsLoaded = true
         val loaded = AgentConnectorPrefs.loadAll(context, currentUserId)
         _uiState.update { it.copy(connectors = loaded) }
+    }
+
+    fun loadWorkspaceMemory(context: Context) {
+        appContextRef = context.applicationContext
+        if (workspaceLoaded) return
+        workspaceLoaded = true
+        val snap = MelWorkspaceStore.load(context, currentUserId)
+        _uiState.update {
+            it.copy(
+                conversationFolders = snap.folders,
+                favoriteMessages = snap.favorites,
+                conversationSummaries = snap.summaries
+            )
+        }
+    }
+
+    fun setFolderFilter(folder: String) {
+        _uiState.update { it.copy(activeFolderFilter = folder) }
+    }
+
+    fun setConversationFolder(context: Context, convId: String, folder: String?) {
+        val next = _uiState.value.conversationFolders.toMutableMap()
+        if (folder.isNullOrBlank()) {
+            next.remove(convId)
+        } else {
+            next[convId] = folder
+        }
+        MelWorkspaceStore.saveFolders(context, currentUserId, next)
+        _uiState.update { it.copy(conversationFolders = next) }
+        showToast(if (folder.isNullOrBlank()) "Dipindahkan ke Semua" else "Dimasukkan ke folder $folder")
+    }
+
+    fun toggleFavoriteMessage(context: Context, message: ChatMessageDoc) {
+        val convId = _activeConvId.value ?: return
+        val current = _uiState.value.favoriteMessages.toMutableList()
+        val existingIdx = current.indexOfFirst { it.messageId == message.id }
+        val added: Boolean
+        if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            added = false
+        } else {
+            val convTitle = conversations.value.firstOrNull { it.id == convId }?.title ?: "Percakapan"
+            val snippet = message.text.replace(Regex("\\s+"), " ").trim().take(220)
+            current.add(
+                0,
+                FavoriteMessageItem(
+                    messageId = message.id,
+                    convId = convId,
+                    convTitle = convTitle,
+                    snippet = snippet,
+                    savedAtMs = System.currentTimeMillis()
+                )
+            )
+            added = true
+        }
+        val trimmed = current.take(80)
+        MelWorkspaceStore.saveFavorites(context, currentUserId, trimmed)
+        _uiState.update { it.copy(favoriteMessages = trimmed) }
+        showToast(if (added) "Disimpan ke Favorit" else "Dihapus dari Favorit")
+    }
+
+    fun removeFavoriteMessage(context: Context, messageId: String) {
+        val next = _uiState.value.favoriteMessages.filterNot { it.messageId == messageId }
+        MelWorkspaceStore.saveFavorites(context, currentUserId, next)
+        _uiState.update { it.copy(favoriteMessages = next) }
+        showToast("Dihapus dari Favorit")
     }
 
     fun isConnectorEnabled(id: AgentConnectorId): Boolean =
@@ -379,8 +461,36 @@ class MelViewModel(
         _uiState.update { it.copy(searchQuery = query) }
     }
 
-    fun setVoiceRecording(recording: Boolean) {
-        _uiState.update { it.copy(isRecordingVoice = recording) }
+    fun setVoiceRecording(recording: Boolean, statusLabel: String = "Mendengarkan…") {
+        _uiState.update {
+            it.copy(
+                isRecordingVoice = recording,
+                voiceStatusLabel = if (recording) statusLabel else "",
+                voiceLevel = if (recording) it.voiceLevel else 0f,
+                voicePartialText = if (recording) it.voicePartialText else ""
+            )
+        }
+    }
+
+    fun setProcessingAttachment(processing: Boolean, label: String = "") {
+        _uiState.update {
+            it.copy(
+                isProcessingAttachment = processing,
+                attachmentStatusLabel = if (processing) label else ""
+            )
+        }
+    }
+
+    fun updateVoiceLevel(level: Float) {
+        _uiState.update { it.copy(voiceLevel = level.coerceIn(0f, 1f)) }
+    }
+
+    fun updateVoiceStatus(label: String) {
+        _uiState.update { it.copy(voiceStatusLabel = label) }
+    }
+
+    fun updateVoicePartial(partial: String) {
+        _uiState.update { it.copy(voicePartialText = partial.trim()) }
     }
 
     fun appendVoiceTranscript(transcript: String) {
@@ -388,7 +498,7 @@ class MelViewModel(
         if (clean.isEmpty()) return
         _uiState.update { state ->
             val updated = if (state.inputText.isBlank()) clean else "${state.inputText} $clean"
-            state.copy(inputText = updated)
+            state.copy(inputText = updated, voicePartialText = "", voiceLevel = 0f)
         }
     }
 
@@ -423,13 +533,14 @@ class MelViewModel(
         _uiState.update {
             it.copy(
                 appMode = mode,
+                modelMode = if (mode == AppMode.AGENT) MelModelMode.MEL_4_QUANTUM else it.modelMode,
                 blobMood = if (mode == AppMode.AGENT) BlobMood.THINKING else BlobMood.IDLE,
                 showToolsSheet = if (mode == AppMode.CHAT) false else it.showToolsSheet,
                 sandbox = if (mode == AppMode.CHAT) it.sandbox.copy(visible = false) else it.sandbox
             )
         }
         if (mode == AppMode.AGENT) {
-            showToast("Mode Agent aktif")
+            showToast("Mode Agent aktif · Mel 4.0 Quantum")
             viewModelScope.launch {
                 delay(850L)
                 if (_uiState.value.streamState is StreamState.Idle) {
@@ -442,6 +553,10 @@ class MelViewModel(
     }
 
     fun setModelMode(modelMode: MelModelMode) {
+        if (_uiState.value.appMode == AppMode.AGENT) {
+            _uiState.update { it.copy(modelMode = MelModelMode.MEL_4_QUANTUM) }
+            return
+        }
         _uiState.update { it.copy(modelMode = modelMode) }
         showToast("Model dipilih: ${modelMode.displayName}")
         viewModelScope.launch {
@@ -831,7 +946,8 @@ class MelViewModel(
         assistantSeq: Long,
         isCodingTask: Boolean = mode == AppMode.AGENT || isCodingPrompt(userPrompt)
     ) {
-        val useCot = modelMode == MelModelMode.MEL_4_QUANTUM || mode == AppMode.AGENT
+        val effectiveModelMode = if (mode == AppMode.AGENT) MelModelMode.MEL_4_QUANTUM else modelMode
+        val useCot = effectiveModelMode == MelModelMode.MEL_4_QUANTUM || mode == AppMode.AGENT
         val steps = if (useCot) buildReasoningSteps(userPrompt, mode) else emptyList()
         val startMs = System.currentTimeMillis()
 
@@ -842,7 +958,8 @@ class MelViewModel(
                     conversationId = convId,
                     steps = steps,
                     activeStepIndex = 0,
-                    expanded = useCot
+                    expanded = useCot,
+                    assistantSeq = assistantSeq
                 )
             )
         }
@@ -862,19 +979,44 @@ class MelViewModel(
             }
         }
 
-        val extraAgentInstructions = if (mode == AppMode.AGENT) {
-            buildAgentSkillsPrompt(
-                prompt = userPrompt,
-                skills = skills.value,
-                connectors = _uiState.value.connectors
-            )
-        } else ""
+        val memorySummary = _uiState.value.conversationSummaries[convId].orEmpty()
+        val extraAgentInstructions = buildString {
+            if (memorySummary.isNotBlank()) {
+                append("Ringkasan konteks obrolan sebelumnya (wajib diingat):\n")
+                append(memorySummary)
+            }
+            if (mode == AppMode.AGENT) {
+                val agentExtra = buildAgentSkillsPrompt(
+                    prompt = userPrompt,
+                    skills = skills.value,
+                    connectors = _uiState.value.connectors
+                )
+                if (agentExtra.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(agentExtra)
+                }
+            }
+        }
+
+        if (priorHistory.size > 18) {
+            val earlierChunk = priorHistory.dropLast(12)
+            viewModelScope.launch {
+                val summary = aiService.summarizeConversationContext(earlierChunk)
+                if (!summary.isNullOrBlank()) {
+                    val nextMap = _uiState.value.conversationSummaries + (convId to summary)
+                    appContextRef?.let { ctx ->
+                        MelWorkspaceStore.saveSummaries(ctx, currentUserId, nextMap)
+                    }
+                    _uiState.update { it.copy(conversationSummaries = nextMap) }
+                }
+            }
+        }
 
         var durationText = ""
         try {
             val reply = aiService.streamReply(
                 appMode = mode,
-                modelMode = modelMode,
+                modelMode = effectiveModelMode,
                 priorHistory = priorHistory,
                 userPrompt = userPrompt,
                 attachments = attachments,
@@ -891,7 +1033,8 @@ class MelViewModel(
                                 partialText = "",
                                 steps = steps,
                                 durationText = durationText,
-                                cotExpanded = false
+                                cotExpanded = false,
+                                assistantSeq = assistantSeq
                             )
                         )
                     }
@@ -928,18 +1071,26 @@ class MelViewModel(
                 convId = convId,
                 role = "assistant",
                 text = reply,
-                modelName = modelMode.displayName,
+                modelName = effectiveModelMode.displayName,
                 seq = assistantSeq,
                 cotSummary = if (steps.isNotEmpty()) steps.joinToString("\n") else null,
                 cotDurationText = if (steps.isNotEmpty()) durationText else null
             )
+
+            // Clear streaming state immediately so the persisted Firestore snapshot never overlaps it.
+            _uiState.update {
+                it.copy(
+                    streamState = StreamState.Idle,
+                    blobMood = BlobMood.IDLE
+                )
+            }
 
             repository.updateConversationMeta(
                 userId = currentUserId,
                 convId = convId,
                 preview = reply.replace("\n", " ").take(180),
                 mode = mode,
-                modelMode = modelMode
+                modelMode = effectiveModelMode
             )
 
             if (isCodingTask) {

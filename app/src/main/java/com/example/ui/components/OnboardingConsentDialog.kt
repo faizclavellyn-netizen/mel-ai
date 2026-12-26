@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.INDONESIAN_MONTHS
 import com.example.data.daysInMonth
 import com.example.data.formatBirthDate
+import com.example.ui.theme.AgentOrange
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -141,7 +142,11 @@ fun OnboardingConsentDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (step == 0) MelIcons.ShieldCheck else MelIcons.Calendar,
+                            imageVector = when (step) {
+                                0 -> MelIcons.ShieldCheck
+                                1 -> MelIcons.Calendar
+                                else -> MelIcons.Sparkle
+                            },
                             contentDescription = null,
                             tint = colors.textPrimary,
                             modifier = Modifier.size(22.dp)
@@ -149,7 +154,7 @@ fun OnboardingConsentDialog(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(2) { idx ->
+                        repeat(3) { idx ->
                             val w by animateDpAsState(
                                 targetValue = if (idx == step) 24.dp else 8.dp,
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -250,7 +255,7 @@ fun OnboardingConsentDialog(
                                 )
                             }
                         }
-                    } else {
+                    } else if (currentStep == 1) {
                         val preview = formatBirthDate(selectedDay, selectedMonth, selectedYear)
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -338,6 +343,89 @@ fun OnboardingConsentDialog(
                             ) {
                                 TextButton(
                                     onClick = { step = 0 },
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(
+                                        text = "Kembali",
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                Button(
+                                    onClick = { step = 2 },
+                                    enabled = canFinishStep1,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentSolid,
+                                        contentColor = colors.textInverse,
+                                        disabledContainerColor = colors.bgHover,
+                                        disabledContentColor = colors.textMuted
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("onboarding_profile_next_button")
+                                ) {
+                                    Text(
+                                        text = "Lanjutkan",
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Kenali Mel AI",
+                                    style = TextStyle(
+                                        fontFamily = NewsreaderFontFamily,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textPrimary
+                                    )
+                                )
+                                Text(
+                                    text = "Tiga ruang utama siap menemani ide, kerja, dan obrolan harianmu.",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+
+                            OnboardingFeatureCard(
+                                icon = MelIcons.ChatBubble,
+                                accent = MelCyan,
+                                title = "Mode Percakapan",
+                                description = "Obrolan natural, memori konteks panjang, pencarian cepat, simpan favorit, dan jawaban kode berwarna."
+                            )
+
+                            OnboardingFeatureCard(
+                                icon = MelIcons.Terminal,
+                                accent = AgentOrange,
+                                title = "Mode Agent · Mel 4.0 Quantum",
+                                description = "Coding rapi tanpa komentar, pratinjau langsung HTML/JS, dan asisten suara aman dengan konfirmasi di tanganmu."
+                            )
+
+                            OnboardingFeatureCard(
+                                icon = MelIcons.Users,
+                                accent = MelViolet,
+                                title = "MelChat & Komunitas",
+                                description = "Pesan langsung teks maupun media bersama teman lewat @username dan berbagi keahlian @skill."
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = { step = 1 },
                                     modifier = Modifier.height(48.dp)
                                 ) {
                                     Text(
@@ -622,3 +710,62 @@ private fun <T> RoundedSelectPill(
         }
     }
 }
+
+@Composable
+private fun OnboardingFeatureCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    title: String,
+    description: String
+) {
+    val colors = MelTheme.colors
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colors.bgHover,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = if (colors.isDark) 0.18f else 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = description,
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = colors.textSecondary
+                )
+            }
+        }
+    }
+}
+

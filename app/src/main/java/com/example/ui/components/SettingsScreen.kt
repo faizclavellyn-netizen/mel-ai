@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +57,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,6 +77,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.AppReleaseDoc
 import com.example.core.AppUpdateDownloadState
 import com.example.core.AppUpdateManager
@@ -88,7 +102,8 @@ private enum class SettingsSubPage {
     ROOT,
     UPDATE_OWNER,
     RELEASE_EDITOR,
-    ASSISTANT
+    ASSISTANT,
+    NOTIFICATIONS
 }
 
 /**
@@ -163,6 +178,7 @@ fun SettingsScreen(
             currentPage == SettingsSubPage.RELEASE_EDITOR -> currentPage = SettingsSubPage.UPDATE_OWNER
             currentPage == SettingsSubPage.UPDATE_OWNER -> currentPage = SettingsSubPage.ROOT
             currentPage == SettingsSubPage.ASSISTANT -> currentPage = SettingsSubPage.ROOT
+            currentPage == SettingsSubPage.NOTIFICATIONS -> currentPage = SettingsSubPage.ROOT
             else -> onDismiss()
         }
     }
@@ -175,6 +191,7 @@ fun SettingsScreen(
         SettingsSubPage.UPDATE_OWNER -> "Pembaruan Aplikasi MelAI"
         SettingsSubPage.RELEASE_EDITOR -> "Rilis Pembaruan"
         SettingsSubPage.ASSISTANT -> "Asisten Digital MelAI"
+        SettingsSubPage.NOTIFICATIONS -> "Notifikasi & Stabilitas"
     }
 
     Box(
@@ -279,6 +296,18 @@ fun SettingsScreen(
                                         modifier = Modifier.testTag("settings_menu_assistant")
                                     )
                                 }
+
+                                // 3. Notifikasi & Stabilitas Lintas Perangkat
+                                item(key = "menu_notifications") {
+                                    SettingsMenuRow(
+                                        icon = MelIcons.Bell,
+                                        iconTint = MelCyan,
+                                        title = "Notifikasi & Stabilitas",
+                                        showDot = false,
+                                        onClick = { currentPage = SettingsSubPage.NOTIFICATIONS },
+                                        modifier = Modifier.testTag("settings_menu_notifications")
+                                    )
+                                }
                             }
                         }
 
@@ -333,6 +362,10 @@ fun SettingsScreen(
                                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                                 onTestAssistantOverlay = onTestAssistantOverlay
                             )
+                        }
+
+                        SettingsSubPage.NOTIFICATIONS -> {
+                            NotificationsSettingsDetailContent()
                         }
                     }
                 }
@@ -1308,3 +1341,221 @@ private fun AssistantStatusRow(
         }
     }
 }
+
+@Composable
+private fun NotificationsSettingsDetailContent() {
+    val colors = MelTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun readNotificationsEnabled(): Boolean {
+        val systemEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val postGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        return systemEnabled && postGranted
+    }
+
+    fun readBatteryUnrestricted(): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java)
+        return pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
+
+    var notificationsActive by remember { mutableStateOf(readNotificationsEnabled()) }
+    var batteryUnrestricted by remember { mutableStateOf(readBatteryUnrestricted()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsActive = readNotificationsEnabled()
+                batteryUnrestricted = readBatteryUnrestricted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openAppNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openBatteryOptimizationSettings() {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val launched = runCatching { context.startActivity(intent) }.isSuccess
+        if (!launched) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 640.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item(key = "notif_status_card") {
+            FluidGlassCard(
+                cornerRadius = 26.dp,
+                frostedOverlay = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_notifications_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Status Notifikasi Perangkat",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = colors.textPrimary
+                    )
+                    AssistantStatusRow(
+                        label = "Izin Notifikasi Sistem",
+                        value = if (notificationsActive) "Aktif" else "Perlu Diaktifkan",
+                        active = notificationsActive
+                    )
+                    AssistantStatusRow(
+                        label = "Baterai Tidak Dibatasi",
+                        value = if (batteryUnrestricted) "Optimal" else "Dibatasi Sistem",
+                        active = batteryUnrestricted
+                    )
+                    Text(
+                        text = "Pastikan kedua status di atas aktif agar pesan MelChat, info pembaruan, status server, dan pengumuman owner selalu masuk tepat waktu ke panel notifikasi.",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = colors.textSecondary
+                    )
+                    FluidGlassPill(
+                        selected = true,
+                        onClick = ::openAppNotificationSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_notification_system_button")
+                    ) {
+                        Text(
+                            text = "Buka Pengaturan Notifikasi",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = colors.textPrimary,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                    FluidGlassPill(
+                        selected = !batteryUnrestricted,
+                        onClick = ::openBatteryOptimizationSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_battery_button")
+                    ) {
+                        Text(
+                            text = "Kelola Optimasi Baterai",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = if (batteryUnrestricted) colors.textPrimary else MelCyan,
+                            modifier = Modifier.padding(vertical = 11.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "notif_oem_tips_card") {
+            FluidGlassCard(
+                cornerRadius = 26.dp,
+                frostedOverlay = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Panduan per Merek HP",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Beberapa HP mematikan layanan latar belakang secara otomatis sehingga notifikasi terlambat atau tidak muncul:",
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.5.sp,
+                        color = colors.textSecondary
+                    )
+                    HorizontalDivider(color = colors.borderSubtle)
+                    OemTipLine(
+                        brand = "Xiaomi / HyperOS",
+                        tip = "Aktifkan Autostart, lalu atur Penghemat Baterai ke \"Tidak ada pembatasan\"."
+                    )
+                    OemTipLine(
+                        brand = "Oppo / Realme",
+                        tip = "Izinkan aktivitas latar belakang dan aktifkan notifikasi layar kunci & spanduk."
+                    )
+                    OemTipLine(
+                        brand = "Vivo / FuntouchOS",
+                        tip = "Aktifkan konsumsi daya latar belakang tinggi di Pengaturan Baterai."
+                    )
+                    OemTipLine(
+                        brand = "Samsung / One UI",
+                        tip = "Masukkan Mel AI ke \"Aplikasi yang tidak pernah tidur\" di Perawatan Perangkat."
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OemTipLine(
+    brand: String,
+    tip: String
+) {
+    val colors = MelTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = brand,
+            fontFamily = PlusJakartaSansFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.5.sp,
+            color = colors.textPrimary
+        )
+        Text(
+            text = tip,
+            fontFamily = PlusJakartaSansFontFamily,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = colors.textSecondary
+        )
+    }
+}
+

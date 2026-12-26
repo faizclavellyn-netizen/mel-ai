@@ -11,8 +11,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -29,13 +32,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -208,7 +215,7 @@ fun MarkdownText(
         label = "caretAlpha"
     )
 
-    SelectionContainer {
+    val content: @Composable () -> Unit = {
         Column(
             modifier = modifier,
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -244,13 +251,17 @@ fun MarkdownText(
                         )
                     }
                     is MdBlock.Quote -> {
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .width(3.dp)
-                                    .height(22.dp)
+                                    .fillMaxHeight()
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(colors.textMuted.copy(alpha = 0.45f))
+                                    .background(colors.textMuted.copy(alpha = 0.5f))
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -329,6 +340,14 @@ fun MarkdownText(
             }
         }
     }
+
+    if (isStreaming) {
+        content()
+    } else {
+        SelectionContainer {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -339,6 +358,18 @@ private fun CodeBlockCard(
     onPreview: () -> Unit
 ) {
     val colors = MelTheme.colors
+    var copied by remember(code) { mutableStateOf(false) }
+    val lineCount = remember(code) {
+        if (code.isEmpty()) 0 else code.count { it == '\n' } + 1
+    }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800L)
+            copied = false
+        }
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -355,14 +386,30 @@ private fun CodeBlockCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = language,
-                    style = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.5.sp,
-                        color = colors.textMuted
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = language,
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textMuted
+                        )
                     )
-                )
+                    if (lineCount > 1) {
+                        Text(
+                            text = "$lineCount baris",
+                            style = TextStyle(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = colors.textMuted.copy(alpha = 0.72f)
+                            )
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = onPreview,
@@ -384,24 +431,36 @@ private fun CodeBlockCard(
                         )
                     }
                     TextButton(
-                        onClick = onCopy,
+                        onClick = {
+                            onCopy()
+                            copied = true
+                        },
                         modifier = Modifier.testTag("code_copy_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Salin kode",
-                            tint = colors.textSecondary,
+                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = if (copied) "Kode tersalin" else "Salin kode",
+                            tint = if (copied) colors.textPrimary else colors.textSecondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Salin",
+                            text = if (copied) "Tersalin" else "Salin",
                             fontSize = 11.5.sp,
-                            color = colors.textSecondary,
+                            color = if (copied) colors.textPrimary else colors.textSecondary,
+                            fontWeight = if (copied) FontWeight.SemiBold else FontWeight.Normal,
                             fontFamily = PlusJakartaSansFontFamily
                         )
                     }
                 }
+            }
+            val highlightedCode = remember(code, language, colors.isDark, colors.textPrimary) {
+                highlightCode(
+                    code = code,
+                    language = language,
+                    isDark = colors.isDark,
+                    defaultTextColor = colors.textPrimary
+                )
             }
             Box(
                 modifier = Modifier
@@ -410,12 +469,11 @@ private fun CodeBlockCard(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = code,
+                    text = highlightedCode,
                     style = TextStyle(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.5.sp,
-                        lineHeight = 19.sp,
-                        color = colors.textPrimary
+                        lineHeight = 19.5.sp
                     )
                 )
             }

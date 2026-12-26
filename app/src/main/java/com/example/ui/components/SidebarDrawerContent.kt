@@ -25,9 +25,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BlobMood
 import com.example.data.ConversationDoc
+import com.example.data.FavoriteMessageItem
+import com.example.data.WORKSPACE_FOLDERS
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MelCyan
 import com.example.ui.theme.MelPink
@@ -96,6 +103,12 @@ fun SidebarDrawerContent(
     onOpenAbout: () -> Unit = {},
     hasUpdateAvailable: Boolean = false,
     latestVersionLabel: String = "",
+    conversationFolders: Map<String, String> = emptyMap(),
+    favoriteMessages: List<FavoriteMessageItem> = emptyList(),
+    activeFolderFilter: String = "Semua",
+    onFolderFilterChange: (String) -> Unit = {},
+    onAssignFolder: (String, String?) -> Unit = { _, _ -> },
+    onRemoveFavorite: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier
@@ -104,11 +117,26 @@ fun SidebarDrawerContent(
     var renamingConv by remember { mutableStateOf<ConversationDoc?>(null) }
     var renameText by remember { mutableStateOf("") }
 
-    val filtered = remember(conversations, searchQuery) {
+    val filtered = remember(conversations, searchQuery, conversationFolders, activeFolderFilter) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) conversations
-        else conversations.filter {
-            it.title.lowercase().contains(q) || it.lastMessagePreview.lowercase().contains(q)
+        conversations.filter { conv ->
+            val matchesQuery = q.isEmpty() ||
+                conv.title.lowercase().contains(q) ||
+                conv.lastMessagePreview.lowercase().contains(q) ||
+                (conversationFolders[conv.id]?.lowercase()?.contains(q) == true)
+            val matchesFolder = when (activeFolderFilter) {
+                "Semua", "Favorit" -> true
+                else -> conversationFolders[conv.id] == activeFolderFilter
+            }
+            matchesQuery && matchesFolder
+        }
+    }
+
+    val filteredFavorites = remember(favoriteMessages, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) favoriteMessages
+        else favoriteMessages.filter {
+            it.snippet.lowercase().contains(q) || it.convTitle.lowercase().contains(q)
         }
     }
 
@@ -373,78 +401,156 @@ fun SidebarDrawerContent(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Grouped Conversation History
+        val filterOptions = remember(favoriteMessages.size) {
+            listOf("Semua", "Favorit") + WORKSPACE_FOLDERS
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            filterOptions.forEach { label ->
+                val selected = activeFolderFilter == label
+                val chipLabel = if (label == "Favorit" && favoriteMessages.isNotEmpty()) {
+                    "Favorit (${favoriteMessages.size})"
+                } else {
+                    label
+                }
+                FluidGlassPill(
+                    selected = selected,
+                    accentTint = if (label == "Favorit") MelPink else MelCyan,
+                    compactVisual = true,
+                    onClick = { onFolderFilterChange(label) },
+                    modifier = Modifier.testTag("sidebar_filter_${label.lowercase()}")
+                ) {
+                    Text(
+                        text = chipLabel,
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Grouped Conversation History or Saved Favorites
         LazyColumn(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (filtered.isEmpty()) {
-                item {
-                    Text(
-                        text = if (searchQuery.isBlank()) "Belum ada riwayat percakapan." else "Tidak ada percakapan yang cocok.",
-                        fontSize = 12.5.sp,
-                        color = colors.textMuted,
-                        fontFamily = PlusJakartaSansFontFamily,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp)
-                    )
+            if (activeFolderFilter == "Favorit") {
+                if (filteredFavorites.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "Belum ada pesan favorit.\nKetuk ikon bintang pada jawaban Mel AI untuk menyimpannya."
+                            } else {
+                                "Tidak ada pesan favorit yang cocok."
+                            },
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = colors.textMuted,
+                            fontFamily = PlusJakartaSansFontFamily,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp)
+                        )
+                    }
+                } else {
+                    item { HistoryGroupLabel("Pesan Favorit") }
+                    items(filteredFavorites, key = { "fav_${it.messageId}" }) { fav ->
+                        FavoriteMessageRow(
+                            fav = fav,
+                            onClick = { onSelectConversation(fav.convId) },
+                            onRemove = { onRemoveFavorite(fav.messageId) },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
-            }
-
-            if (pinned.isNotEmpty()) {
-                item { HistoryGroupLabel("Disematkan") }
-                items(pinned, key = { "pin_${it.id}" }) { conv ->
-                    ConversationRow(
-                        conv = conv,
-                        active = conv.id == activeConversationId,
-                        onClick = { onSelectConversation(conv.id) },
-                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
-                        onRename = {
-                            renamingConv = conv
-                            renameText = conv.title
-                        },
-                        onDelete = { onDeleteConversation(conv.id) },
-                        modifier = Modifier.animateItem()
-                    )
+            } else {
+                if (filtered.isEmpty()) {
+                    item {
+                        Text(
+                            text = when {
+                                searchQuery.isNotBlank() -> "Tidak ada percakapan yang cocok."
+                                activeFolderFilter != "Semua" -> "Belum ada percakapan di folder $activeFolderFilter."
+                                else -> "Belum ada riwayat percakapan."
+                            },
+                            fontSize = 12.5.sp,
+                            color = colors.textMuted,
+                            fontFamily = PlusJakartaSansFontFamily,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp)
+                        )
+                    }
                 }
-                item { Spacer(Modifier.height(10.dp)) }
-            }
 
-            if (todayItems.isNotEmpty()) {
-                item { HistoryGroupLabel("Hari ini") }
-                items(todayItems, key = { "today_${it.id}" }) { conv ->
-                    ConversationRow(
-                        conv = conv,
-                        active = conv.id == activeConversationId,
-                        onClick = { onSelectConversation(conv.id) },
-                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
-                        onRename = {
-                            renamingConv = conv
-                            renameText = conv.title
-                        },
-                        onDelete = { onDeleteConversation(conv.id) },
-                        modifier = Modifier.animateItem()
-                    )
+                if (pinned.isNotEmpty()) {
+                    item { HistoryGroupLabel("Disematkan") }
+                    items(pinned, key = { "pin_${it.id}" }) { conv ->
+                        ConversationRow(
+                            conv = conv,
+                            folderName = conversationFolders[conv.id],
+                            active = conv.id == activeConversationId,
+                            onClick = { onSelectConversation(conv.id) },
+                            onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                            onAssignFolder = { folder -> onAssignFolder(conv.id, folder) },
+                            onRename = {
+                                renamingConv = conv
+                                renameText = conv.title
+                            },
+                            onDelete = { onDeleteConversation(conv.id) },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                    item { Spacer(Modifier.height(10.dp)) }
                 }
-                item { Spacer(Modifier.height(10.dp)) }
-            }
 
-            if (earlierItems.isNotEmpty()) {
-                item { HistoryGroupLabel("Sebelumnya") }
-                items(earlierItems, key = { "prev_${it.id}" }) { conv ->
-                    ConversationRow(
-                        conv = conv,
-                        active = conv.id == activeConversationId,
-                        onClick = { onSelectConversation(conv.id) },
-                        onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
-                        onRename = {
-                            renamingConv = conv
-                            renameText = conv.title
-                        },
-                        onDelete = { onDeleteConversation(conv.id) },
-                        modifier = Modifier.animateItem()
-                    )
+                if (todayItems.isNotEmpty()) {
+                    item { HistoryGroupLabel("Hari ini") }
+                    items(todayItems, key = { "today_${it.id}" }) { conv ->
+                        ConversationRow(
+                            conv = conv,
+                            folderName = conversationFolders[conv.id],
+                            active = conv.id == activeConversationId,
+                            onClick = { onSelectConversation(conv.id) },
+                            onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                            onAssignFolder = { folder -> onAssignFolder(conv.id, folder) },
+                            onRename = {
+                                renamingConv = conv
+                                renameText = conv.title
+                            },
+                            onDelete = { onDeleteConversation(conv.id) },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                    item { Spacer(Modifier.height(10.dp)) }
+                }
+
+                if (earlierItems.isNotEmpty()) {
+                    item { HistoryGroupLabel("Sebelumnya") }
+                    items(earlierItems, key = { "prev_${it.id}" }) { conv ->
+                        ConversationRow(
+                            conv = conv,
+                            folderName = conversationFolders[conv.id],
+                            active = conv.id == activeConversationId,
+                            onClick = { onSelectConversation(conv.id) },
+                            onPin = { onTogglePinConversation(conv.id, !conv.pinned) },
+                            onAssignFolder = { folder -> onAssignFolder(conv.id, folder) },
+                            onRename = {
+                                renamingConv = conv
+                                renameText = conv.title
+                            },
+                            onDelete = { onDeleteConversation(conv.id) },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
             }
         }
@@ -729,11 +835,71 @@ private fun HistoryGroupLabel(title: String) {
 }
 
 @Composable
+private fun FavoriteMessageRow(
+    fav: FavoriteMessageItem,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MelTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.bgHover.copy(alpha = 0.65f))
+            .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Star,
+            contentDescription = null,
+            tint = MelPink,
+            modifier = Modifier
+                .padding(top = 2.dp, end = 8.dp)
+                .size(14.dp)
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = fav.convTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textMuted,
+                fontFamily = PlusJakartaSansFontFamily
+            )
+            Text(
+                text = fav.snippet,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = colors.textPrimary,
+                fontFamily = PlusJakartaSansFontFamily
+            )
+        }
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = MelIcons.Close,
+                contentDescription = "Hapus dari favorit",
+                tint = colors.textMuted,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ConversationRow(
     conv: ConversationDoc,
+    folderName: String?,
     active: Boolean,
     onClick: () -> Unit,
     onPin: () -> Unit,
+    onAssignFolder: (String?) -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -760,18 +926,32 @@ private fun ConversationRow(
                     .size(13.dp)
             )
         }
-        Text(
-            text = conv.title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontSize = 13.5.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            color = if (active) colors.textPrimary else colors.textSecondary,
-            fontFamily = PlusJakartaSansFontFamily,
+        Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 12.dp)
-        )
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = conv.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 13.5.sp,
+                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                color = if (active) colors.textPrimary else colors.textSecondary,
+                fontFamily = PlusJakartaSansFontFamily
+            )
+            if (!folderName.isNullOrBlank()) {
+                Text(
+                    text = folderName,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MelCyan,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    maxLines = 1
+                )
+            }
+        }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
@@ -838,6 +1018,42 @@ private fun ConversationRow(
                         .padding(horizontal = 6.dp)
                         .clip(RoundedCornerShape(12.dp))
                 )
+                HorizontalDivider(
+                    color = colors.borderSubtle,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = "PINDAHKAN KE FOLDER",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textMuted,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                WORKSPACE_FOLDERS.forEach { folder ->
+                    val isCurrent = folderName == folder
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isCurrent) "$folder (Aktif)" else folder,
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontSize = 13.sp,
+                                color = if (isCurrent) MelCyan else colors.textPrimary
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onAssignFolder(if (isCurrent) null else folder)
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+                HorizontalDivider(
+                    color = colors.borderSubtle,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -867,3 +1083,4 @@ private fun ConversationRow(
         }
     }
 }
+
